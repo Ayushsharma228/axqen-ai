@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { getShopifyAccessToken, shopifyGraphql } from "@/lib/shopify";
+import { isAxqenEditedAddress } from "@/lib/order-address";
 import { OrderStatus, Prisma } from "@prisma/client";
 import { decrypt } from "@/lib/encrypt";
 import { inferPaymentMode } from "@/app/api/webhooks/shopify/orders/route";
@@ -123,7 +124,7 @@ export async function syncShopifyOrders(sellerId: string): Promise<{ created: nu
   // Load existing orders (id + externalOrderId + operational state for lock check)
   const existingOrders = await prisma.order.findMany({
     where: { sellerId, source: "SHOPIFY" },
-    select: { id: true, externalOrderId: true, status: true, awbNumber: true, courier: true },
+    select: { id: true, externalOrderId: true, status: true, awbNumber: true, courier: true, customerAddress: true },
   });
   const existingMap = new Map(existingOrders.map((o) => [o.externalOrderId, o]));
 
@@ -178,7 +179,8 @@ export async function syncShopifyOrders(sellerId: string): Promise<{ created: nu
         paymentMode,
         customerName,
         customerEmail: (so.email as string) || (so.customer as Record<string, unknown> | null)?.email as string || null,
-        customerAddress,
+        // Keep an address corrected by the AXQEN team (undefined = leave as is)
+        customerAddress: isAxqenEditedAddress(existing.customerAddress) ? undefined : customerAddress,
         totalAmount: parseFloat(so.total_price as string),
         rawData: so as Prisma.InputJsonValue,
         ...utm,

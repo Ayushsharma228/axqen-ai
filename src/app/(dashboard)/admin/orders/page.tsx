@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Plus, X, Loader2, CalendarDays, CheckCircle2, Download, ChevronLeft, ChevronRight, Pencil, Truck, Printer, Search } from "lucide-react";
 import { OrderDrawer, STATUS_TONE } from "@/components/admin/order-drawer";
 import { BulkShipdaakModal, EnterAwbModal, ShipdaakModal } from "@/components/admin/order-ship-modals";
+import { EditAddressModal } from "@/components/admin/edit-address-modal";
 
 interface Seller   { id: string; name: string | null; email: string; }
 const SOURCES = ["SHOPIFY", "AMAZON", "FLIPKART", "MEESHO", "EBAY", "ETSY", "WALMART", "OTHER"] as const;
@@ -230,6 +231,7 @@ export default function AdminOrdersPage() {
   const [enterAwbOrder, setEnterAwbOrder] = useState<Order | null>(null);
   const [shipOrder, setShipOrder]         = useState<Order | null>(null);
   const [bulkShip, setBulkShip]           = useState<Order[] | null>(null);
+  const [editAddr, setEditAddr]           = useState<Order | null>(null);
   const [drawerId, setDrawerId]           = useState<string | null>(null);
 
   useEffect(() => {
@@ -481,7 +483,15 @@ export default function AdminOrdersPage() {
                       </td>
                       <td className="px-3 py-2.5 text-[#374151] whitespace-nowrap truncate max-w-[150px]">{order.seller.name || order.seller.email}</td>
                       <td className="px-3 py-2.5">
-                        <span className="block text-[#0C1220] truncate max-w-[170px]">{order.customerName || "—"}</span>
+                        <span className="flex items-center gap-1">
+                          <span className="block text-[#0C1220] truncate max-w-[150px]">{order.customerName || "—"}</span>
+                          {!order.awbNumber && open && (
+                            <button onClick={e => { e.stopPropagation(); setEditAddr(order); }} aria-label={`Change address for ${order.externalOrderId}`} title="Change delivery address"
+                              className="p-0.5 rounded text-[#9CA3AF] hover:text-[#4361EE] hover:bg-[#EEF2FF] flex-shrink-0">
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          )}
+                        </span>
                         {place && <span className="block text-[11px] text-[#9CA3AF] truncate max-w-[170px]">{place}</span>}
                       </td>
                       <td className="px-3 py-2.5 text-[#4B5563] max-w-[200px]">
@@ -579,6 +589,9 @@ export default function AdminOrdersPage() {
         </div>
       )}
 
+      {editAddr && (
+        <EditAddressModal order={editAddr} onClose={() => setEditAddr(null)} onSaved={async () => { setEditAddr(null); await refresh(); }} />
+      )}
       {bulkShip && (
         <BulkShipdaakModal orders={bulkShip} onClose={() => { setBulkShip(null); setSelected(new Set()); }} onDone={refresh} />
       )}

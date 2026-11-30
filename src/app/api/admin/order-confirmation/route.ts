@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { AXQEN_EDIT_MARK } from "@/lib/order-address";
 import { BLOCKED_MESSAGE, ordersBlockedFor } from "@/lib/plan-billing";
 import {
   CONF_EVENT, CONF_EVENT_TYPES, MAX_ATTEMPTS, foldConfirmation, emptyConfirmation,
@@ -79,7 +80,7 @@ export async function POST(req: NextRequest) {
 
   const order = await prisma.order.findUnique({
     where: { id: orderId },
-    select: { id: true, sellerId: true, status: true, externalOrderId: true, customerAddress: true },
+    select: { id: true, sellerId: true, status: true, externalOrderId: true, customerAddress: true, awbNumber: true },
   });
   if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
 
@@ -110,6 +111,9 @@ export async function POST(req: NextRequest) {
   }
 
   if (action === "address") {
+    // After an AWB is booked the courier already has the old address; change it with the courier instead.
+    if (order.awbNumber) return NextResponse.json({ error: `Already shipped (AWB ${order.awbNumber}). The address can't be changed in AXQEN now; ask the courier to update it.` }, { status: 409 });
+    if (["DELIVERED", "RTO", "CANCELLED"].includes(order.status)) return NextResponse.json({ error: `This order is ${order.status.toLowerCase()}, so its address can't be changed.` }, { status: 409 });
     const prev = (order.customerAddress ?? {}) as Record<string, unknown>;
     const pick = (k: string) => (typeof body[k] === "string" ? (body[k] as string).trim() : undefined);
     const next: Record<string, unknown> = { ...prev };
@@ -117,10 +121,16 @@ export async function POST(req: NextRequest) {
       const v = pick(k);
       if (v !== undefined) next[k] = v;
     }
+    const pin = String(next.pincode ?? "").replace(/\D/g, "");
+    if (next.pincode !== undefined && pin.length !== 6) return NextResponse.json({ error: "Enter a 6-digit pincode" }, { status: 400 });
+    const phone = String(next.phone ?? "").replace(/\D/g, "");
+    if (next.phone !== undefined && phone.length < 10) return NextResponse.json({ error: "Enter a 10-digit phone number" }, { status: 400 });
+    // Mark it so Shopify sync and webhooks keep this corrected address
+    next[AXQEN_EDIT_MARK] = new Date().toISOString();
     await prisma.$transaction([
       prisma.order.update({ where: { id: orderId }, data: { customerAddress: next as never } }),
       prisma.orderTimeline.create({
-        data: { ...base, eventType: CONF_EVENT.ADDRESS, event: "Address corrected by AXQEN team on confirmation call", metadata: { before: prev, after: next } as never },
+        data: { ...base, eventType: CONF_EVENT.ADDRESS, event: typeof body.source === "string" && body.source === "orders" ? "Delivery address changed by AXQEN team" : "Address corrected by AXQEN team on confirmation call", metadata: { before: prev, after: next } as never },
       }),
     ]);
     return NextResponse.json({ success: true, customerAddress: next });

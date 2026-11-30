@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { isAxqenEditedAddress } from "@/lib/order-address";
 import { rankSuppliers } from "@/lib/automation/supplier-assignment";
 import { getConfig, requestCODVerification } from "@/lib/hillteck";
 import { verifyWebhook } from "@/lib/shopify";
@@ -129,7 +130,7 @@ export async function POST(req: NextRequest) {
   // Check if order already exists
   const existing = await prisma.order.findUnique({
     where: { sellerId_externalOrderId_source: { sellerId, externalOrderId, source: "SHOPIFY" } },
-    select: { id: true, status: true, awbNumber: true, courier: true, supplierId: true },
+    select: { id: true, status: true, awbNumber: true, courier: true, supplierId: true, customerAddress: true },
   });
 
   if (existing) {
@@ -191,7 +192,7 @@ export async function POST(req: NextRequest) {
   if (!order) {
     const raced = await prisma.order.findUnique({
       where: { sellerId_externalOrderId_source: { sellerId, externalOrderId, source: "SHOPIFY" } },
-      select: { id: true, status: true, awbNumber: true, courier: true, supplierId: true },
+      select: { id: true, status: true, awbNumber: true, courier: true, supplierId: true, customerAddress: true },
     });
     if (!raced) return NextResponse.json({ error: "Order could not be saved" }, { status: 500 });
     return await handleExistingOrder(raced, shopifyOrder, topic, paymentMode, externalOrderId);
@@ -335,7 +336,7 @@ export async function POST(req: NextRequest) {
 // Handle an order that already exists in AXQEN — update only Shopify-owned fields.
 // Never touch supplier assignment, NDR state, confirmation state, or AWB/courier.
 async function handleExistingOrder(
-  existing: { id: string; status: string; awbNumber: string | null; courier: string | null; supplierId: string | null },
+  existing: { id: string; status: string; awbNumber: string | null; courier: string | null; supplierId: string | null; customerAddress?: unknown },
   shopifyOrder: Record<string, unknown>,
   topic: string,
   paymentMode: PaymentMode,
@@ -376,7 +377,8 @@ async function handleExistingOrder(
         ? `${customer.first_name ?? ""} ${customer.last_name ?? ""}`.trim() || undefined
         : undefined,
       customerEmail: (shopifyOrder.email as string) || (customer?.email as string) || undefined,
-      ...(customerAddress ? { customerAddress } : {}),
+      // An address corrected by the AXQEN team is kept; Shopify's copy doesn't overwrite it
+      ...(customerAddress && !isAxqenEditedAddress(existing.customerAddress) ? { customerAddress } : {}),
       totalAmount: parseFloat((shopifyOrder.total_price as string) ?? "0"),
       rawData: shopifyOrder as never,
     },

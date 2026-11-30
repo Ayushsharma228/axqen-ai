@@ -103,7 +103,15 @@ export async function POST(req: NextRequest) {
         : [{ name: "Product", quantity: 1, price: order.totalAmount }],
     });
   } catch (err) {
-    return NextResponse.json({ error: `Shipdaak: ${err instanceof Error ? err.message : "shipment failed"}` }, { status: 502 });
+    const msg = err instanceof Error ? err.message : "shipment failed";
+    // Shipdaak's prepaid wallet is empty: say so plainly, and let bulk shipping stop instead of failing every order.
+    if (/insufficient balance|low balance|recharge/i.test(msg)) {
+      return NextResponse.json({
+        error: "Shipdaak wallet balance is too low. Recharge Shipdaak, then ship again. Check the Shipdaak panel for this order first: it may have been partly saved there.",
+        code: "SHIPDAAK_LOW_BALANCE",
+      }, { status: 402 });
+    }
+    return NextResponse.json({ error: `Shipdaak: ${msg}` }, { status: 502 });
   }
 
   const courier = `${SHIPDAAK_COURIER_PREFIX}${shipment.courier_name}`;

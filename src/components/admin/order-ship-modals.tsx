@@ -262,6 +262,7 @@ export function BulkShipdaakModal({ orders, onClose, onDone }: {
     e.preventDefault();
     setRunning(true); setError("");
     try { localStorage.setItem(WH_PREF_KEY, warehouseId); } catch {}
+    let stopped = false;
     for (const o of toShip) {
       setResults(r => ({ ...r, [o.id]: { state: "booking" } }));
       try {
@@ -271,12 +272,20 @@ export function BulkShipdaakModal({ orders, onClose, onDone }: {
           body: JSON.stringify({ action: "ship", orderId: o.id, warehouseId, courierId: courierId || undefined, weightKg: weight, length, breadth, height }),
         });
         const d = await res.json().catch(() => ({}));
+        if (d.code === "SHIPDAAK_LOW_BALANCE") {
+          // No point booking the rest: put this one back to Ready and stop.
+          setResults(r => ({ ...r, [o.id]: { state: "waiting" } }));
+          setError("Shipdaak wallet balance is too low, so shipping stopped. Recharge Shipdaak, check its panel for the last order (it may be partly saved there), then click Ship again for the remaining orders.");
+          stopped = true;
+          break;
+        }
         setResults(r => ({ ...r, [o.id]: res.ok ? { state: "done", awb: d.awb, note: d.courier } : { state: "failed", note: d.error || "Shipment failed" } }));
       } catch {
         setResults(r => ({ ...r, [o.id]: { state: "failed", note: "Network error" } }));
       }
     }
-    setRunning(false); setFinished(true);
+    setRunning(false);
+    if (!stopped) setFinished(true); // stopped on low balance: keep the Ship button for the remaining orders
     await onDone();
   }
 

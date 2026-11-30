@@ -195,3 +195,191 @@ export function ShipdaakModal({ order, onClose, onShipped }: {
   );
 }
 
+// ── Bulk ship via Shipdaak ───────────────────────────────────────────────────
+// Books each selected order one by one through the same "ship" action as a single order (so every check
+// applies), shows live progress, then offers one combined label PDF for everything booked.
+
+export interface BulkShipOrder extends ShipOrder {
+  status: string;
+  customerAddress?: { phone?: string; address?: string; address1?: string; city?: string; state?: string; province?: string; pincode?: string; zip?: string } | null;
+}
+
+type RowResult = { state: "waiting" | "booking" | "done" | "failed" | "skipped"; note?: string; awb?: string };
+
+/** Why an order can't be shipped, checked before booking (the server checks again). */
+function skipReason(o: BulkShipOrder): string | null {
+  if (o.awbNumber) return `Already has AWB ${o.awbNumber}`;
+  if (["CANCELLED", "DELIVERED", "RTO", "HIDDEN", "SHIPPED", "IN_TRANSIT"].includes(o.status)) return `Order is ${o.status.toLowerCase().replace("_", " ")}`;
+  if (!o.paymentMode || o.paymentMode === "UNKNOWN") return "Payment type (COD or prepaid) unknown";
+  const a = o.customerAddress ?? {};
+  const pin = String(a.pincode ?? a.zip ?? "").replace(/\D/g, "");
+  if (!String(a.phone ?? "").replace(/\D/g, "") || !(a.address ?? a.address1) || !a.city || pin.length !== 6) return "Customer address, phone or pincode missing";
+  return null;
+}
+
+export function BulkShipdaakModal({ orders, onClose, onDone }: {
+  orders: BulkShipOrder[];
+  onClose: () => void;
+  onDone: () => Promise<void>;
+}) {
+  const [loading, setLoading]       = useState(true);
+  const [error, setError]           = useState("");
+  const [warehouses, setWarehouses] = useState<{ id: number; name: string; city?: string; zip?: string }[]>([]);
+  const [couriers, setCouriers]     = useState<{ id: number; name: string }[]>([]);
+  const [warehouseId, setWarehouseId] = useState("");
+  const [courierId, setCourierId]   = useState("");
+  const [weight, setWeight]   = useState("0.5");
+  const [length, setLength]   = useState("23");
+  const [breadth, setBreadth] = useState("13");
+  const [height, setHeight]   = useState("4");
+  const [running, setRunning] = useState(false);
+  const [finished, setFinished] = useState(false);
+  const [labelBusy, setLabelBusy] = useState(false);
+  const [results, setResults] = useState<Record<string, RowResult>>(() =>
+    Object.fromEntries(orders.map(o => { const r = skipReason(o); return [o.id, r ? { state: "skipped", note: r } : { state: "waiting" }]; })),
+  );
+
+  useEffect(() => {
+    fetch("/api/admin/shipdaak").then((r) => r.json()).then((d) => {
+      if (!d.configured) setError("Shipdaak isn't set up yet. Add SHIPDAAK_EMAIL and SHIPDAAK_PASSWORD in Vercel.");
+      else if (d.error) setError(d.error);
+      setWarehouses(d.warehouses ?? []);
+      setCouriers(d.couriers ?? []);
+      let saved = "";
+      try { saved = localStorage.getItem(WH_PREF_KEY) ?? ""; } catch {}
+      const first = (d.warehouses ?? [])[0]?.id;
+      const valid = (d.warehouses ?? []).some((w: { id: number }) => String(w.id) === saved);
+      setWarehouseId(valid ? saved : first ? String(first) : "");
+    }).catch(() => setError("Couldn't reach Shipdaak")).finally(() => setLoading(false));
+  }, []);
+
+  const toShip = orders.filter(o => results[o.id]?.state === "waiting");
+  const booked = orders.filter(o => results[o.id]?.state === "done");
+  const failed = orders.filter(o => results[o.id]?.state === "failed");
+  const skipped = orders.filter(o => results[o.id]?.state === "skipped");
+
+  async function shipAll(e: React.FormEvent) {
+    e.preventDefault();
+    setRunning(true); setError("");
+    try { localStorage.setItem(WH_PREF_KEY, warehouseId); } catch {}
+    for (const o of toShip) {
+      setResults(r => ({ ...r, [o.id]: { state: "booking" } }));
+      try {
+        const res = await fetch("/api/admin/shipdaak", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "ship", orderId: o.id, warehouseId, courierId: courierId || undefined, weightKg: weight, length, breadth, height }),
+        });
+        const d = await res.json().catch(() => ({}));
+        setResults(r => ({ ...r, [o.id]: res.ok ? { state: "done", awb: d.awb, note: d.courier } : { state: "failed", note: d.error || "Shipment failed" } }));
+      } catch {
+        setResults(r => ({ ...r, [o.id]: { state: "failed", note: "Network error" } }));
+      }
+    }
+    setRunning(false); setFinished(true);
+    await onDone();
+  }
+
+  async function printLabels() {
+    const awbs = orders.map(o => results[o.id]).filter(r => r?.state === "done" && r.awb).map(r => r!.awb!);
+    if (!awbs.length) return;
+    setLabelBusy(true); setError("");
+    const res = await fetch("/api/admin/shipdaak", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "labels", awbs }) });
+    const d = await res.json().catch(() => ({}));
+    setLabelBusy(false);
+    if (!res.ok || !d.labelUrl) { setError(d.error || "Couldn't create the labels. Print them one by one from each order."); return; }
+    window.open(d.labelUrl, "_blank", "noopener");
+  }
+
+  const input = "w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:bg-gray-50";
+  const tone: Record<RowResult["state"], string> = { waiting: "text-gray-400", booking: "text-blue-600", done: "text-emerald-700", failed: "text-red-600", skipped: "text-amber-700" };
+  const label: Record<RowResult["state"], string> = { waiting: "Ready", booking: "Booking…", done: "Shipped", failed: "Failed", skipped: "Skipped" };
+
+  return (
+    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl max-h-[92vh] flex flex-col">
+        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+          <div>
+            <h2 className="font-bold text-gray-900">Ship {orders.length} orders via Shipdaak</h2>
+            <p className="text-xs text-gray-400 mt-0.5">{toShip.length} ready to book{skipped.length ? ` · ${skipped.length} skipped` : ""}{booked.length ? ` · ${booked.length} shipped` : ""}{failed.length ? ` · ${failed.length} failed` : ""}</p>
+          </div>
+          <button onClick={onClose} disabled={running} className="p-1 hover:bg-gray-100 rounded-lg disabled:opacity-40" aria-label="Close"><X className="w-5 h-5 text-gray-500" /></button>
+        </div>
+
+        {loading ? (
+          <div className="py-12 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-gray-300" /></div>
+        ) : (
+          <form onSubmit={shipAll} className="p-6 space-y-4 overflow-y-auto">
+            {error && <div className="px-3 py-2.5 rounded-lg text-sm bg-red-50 text-red-600 border border-red-100">{error}</div>}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="bsd-wh" className="block text-xs font-semibold text-gray-500 mb-1.5">Pickup warehouse</label>
+                <select id="bsd-wh" value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} required disabled={running || finished} className={input}>
+                  {warehouses.length === 0 && <option value="">No warehouses in Shipdaak</option>}
+                  {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}{w.city ? ` · ${w.city}` : ""}{w.zip ? ` ${w.zip}` : ""}</option>)}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="bsd-courier" className="block text-xs font-semibold text-gray-500 mb-1.5">Courier</label>
+                <select id="bsd-courier" value={courierId} onChange={(e) => setCourierId(e.target.value)} disabled={running || finished} className={input}>
+                  <option value="">Auto (Shipdaak autoship rules)</option>
+                  {couriers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold text-gray-500 mb-1.5">Package (used for every order)</p>
+              <div className="grid grid-cols-4 gap-2">
+                {([["bsd-w", "Weight (kg)", weight, setWeight, "0.1"], ["bsd-l", "L (cm)", length, setLength, "1"], ["bsd-b", "B (cm)", breadth, setBreadth, "1"], ["bsd-h", "H (cm)", height, setHeight, "1"]] as const).map(([id, lbl, val, set, step]) => (
+                  <div key={id}>
+                    <label htmlFor={id} className="block text-[11px] font-semibold text-gray-500 mb-1">{lbl}</label>
+                    <input id={id} type="number" min={step} step={step} value={val} onChange={(e) => set(e.target.value)} disabled={running || finished} className={input} />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <ul className="border border-gray-100 rounded-xl divide-y divide-gray-100 max-h-[300px] overflow-y-auto">
+              {orders.map(o => {
+                const r = results[o.id];
+                return (
+                  <li key={o.id} className="flex items-center gap-3 px-3 py-2 text-[12.5px]">
+                    <span className="font-semibold text-gray-800 w-[110px] truncate">#{o.externalOrderId.replace(/^#/, "")}</span>
+                    <span className="flex-1 min-w-0 truncate text-gray-500">{o.customerName ?? "—"} · ₹{o.totalAmount.toLocaleString("en-IN")}{o.paymentMode ? ` · ${o.paymentMode}` : ""}</span>
+                    <span className={`flex items-center gap-1 font-semibold ${tone[r.state]}`}>
+                      {r.state === "booking" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      {label[r.state]}
+                    </span>
+                    <span className="w-[190px] truncate text-right text-[11.5px] text-gray-500" title={r.note ?? r.awb}>{r.state === "done" ? `${r.note ?? ""} · ${r.awb}` : r.note ?? ""}</span>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className="flex gap-3 pt-1">
+              {!finished ? (
+                <>
+                  <button type="button" onClick={onClose} disabled={running} className="flex-1 px-4 py-2 text-sm font-medium text-gray-600 border border-gray-200 rounded-xl hover:bg-gray-50 disabled:opacity-40">Cancel</button>
+                  <button type="submit" disabled={running || !warehouseId || toShip.length === 0}
+                    className="flex-1 flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white rounded-xl disabled:opacity-50" style={{ background: "#155EEF" }}>
+                    {running ? <><Loader2 className="w-4 h-4 animate-spin" /> Booking {booked.length + failed.length + 1} of {orders.length - skipped.length}…</> : <><Truck className="w-4 h-4" /> Ship {toShip.length} order{toShip.length === 1 ? "" : "s"}</>}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" onClick={onClose} className="flex-1 px-4 py-2 text-sm font-medium text-gray-600 border border-gray-200 rounded-xl hover:bg-gray-50">Close</button>
+                  <button type="button" onClick={printLabels} disabled={labelBusy || booked.length === 0}
+                    className="flex-1 flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white rounded-xl disabled:opacity-50" style={{ background: "#155EEF" }}>
+                    {labelBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Print {booked.length} label{booked.length === 1 ? "" : "s"}
+                  </button>
+                </>
+              )}
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

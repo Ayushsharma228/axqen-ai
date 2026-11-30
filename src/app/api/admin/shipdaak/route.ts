@@ -26,12 +26,25 @@ export async function GET(req: NextRequest) {
 
 // POST { action: "ship", orderId, warehouseId, courierId?, weightKg, length, breadth, height }
 // POST { action: "label", orderId }
+// POST { action: "labels", awbs: string[] }   → one combined label PDF
 export async function POST(req: NextRequest) {
   const session = await requireAdmin(req);
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!shipdaakConfigured()) return NextResponse.json({ error: "Shipdaak is not set up. Add SHIPDAAK_EMAIL and SHIPDAAK_PASSWORD in Vercel." }, { status: 400 });
 
   const body = await req.json();
+
+  // One combined label PDF for several Shipdaak shipments (after bulk shipping)
+  if (body.action === "labels") {
+    const awbs = (Array.isArray(body.awbs) ? body.awbs : []).map(String).filter(Boolean).slice(0, 100);
+    if (!awbs.length) return NextResponse.json({ error: "No AWBs to print" }, { status: 400 });
+    try {
+      return NextResponse.json({ labelUrl: await getLabel(awbs) });
+    } catch (err) {
+      return NextResponse.json({ error: err instanceof Error ? err.message : "Label failed" }, { status: 502 });
+    }
+  }
+
   const order = await prisma.order.findUnique({ where: { id: body.orderId }, include: { items: true } });
   if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
 

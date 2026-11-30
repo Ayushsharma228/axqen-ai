@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Plus, X, Loader2, CalendarDays, CheckCircle2, Download, ChevronLeft, ChevronRight, Pencil, Truck, Printer, Search } from "lucide-react";
 import { OrderDrawer, STATUS_TONE } from "@/components/admin/order-drawer";
-import { EnterAwbModal, ShipdaakModal } from "@/components/admin/order-ship-modals";
+import { BulkShipdaakModal, EnterAwbModal, ShipdaakModal } from "@/components/admin/order-ship-modals";
 
 interface Seller   { id: string; name: string | null; email: string; }
 const SOURCES = ["SHOPIFY", "AMAZON", "FLIPKART", "MEESHO", "EBAY", "ETSY", "WALMART", "OTHER"] as const;
@@ -229,6 +229,7 @@ export default function AdminOrdersPage() {
   const [bulkUpdating, setBulkUpdating]   = useState(false);
   const [enterAwbOrder, setEnterAwbOrder] = useState<Order | null>(null);
   const [shipOrder, setShipOrder]         = useState<Order | null>(null);
+  const [bulkShip, setBulkShip]           = useState<Order[] | null>(null);
   const [drawerId, setDrawerId]           = useState<string | null>(null);
 
   useEffect(() => {
@@ -426,6 +427,9 @@ export default function AdminOrdersPage() {
                 <CheckCircle2 className="w-3.5 h-3.5" /> {bulkConfirming ? "Confirming…" : `Confirm new (${newSelectedCount})`}
               </button>
             )}
+            <button onClick={() => setBulkShip(orders.filter(o => selected.has(o.id)))} className={`${chipBtn} bg-[#155EEF] text-white`}>
+              <Truck className="w-3.5 h-3.5" /> Ship selected ({selected.size})
+            </button>
             <button onClick={() => { setBulkDate(""); setBulkDateModal(true); }} className={`${chipBtn} bg-white text-[#1D4ED8] border border-[#BFDBFE]`}>
               <CalendarDays className="w-3.5 h-3.5" /> Set date
             </button>
@@ -575,6 +579,9 @@ export default function AdminOrdersPage() {
         </div>
       )}
 
+      {bulkShip && (
+        <BulkShipdaakModal orders={bulkShip} onClose={() => { setBulkShip(null); setSelected(new Set()); }} onDone={refresh} />
+      )}
       {shipOrder && (
         <ShipdaakModal order={shipOrder} onClose={() => setShipOrder(null)} onShipped={async () => { setShipOrder(null); await refresh(); }} />
       )}

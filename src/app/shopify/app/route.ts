@@ -1,36 +1,42 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { appUrl, getPendingInstall, installAuthorizeUrl, normalizeShopDomain, signClaim, topLevelRedirectResponse, verifyOAuthHmac } from "@/lib/shopify";
+import { getPendingInstall, installAuthorizeUrl, normalizeShopDomain, topLevelRedirectResponse, verifyOAuthHmac } from "@/lib/shopify";
 
 // The AXQEN AI page inside the merchant's Shopify admin (embedded app). Served as plain HTML so the
 // App Bridge script is the first script on the page, as Shopify requires.
 const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const when = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
-// Refreshes the page's status from AXQEN using an App Bridge session token (Authorization: Bearer <JWT>).
-// While a store is waiting to be linked, it checks every few seconds and reloads once the seller has logged in.
+// Everything on this page talks to AXQEN with an App Bridge session token (Authorization: Bearer <JWT>).
+// No button leaves the admin frame (links out of the frame don't open reliably there).
 const LIVE_SCRIPT = `
-// Links to AXQEN open in the whole browser window (target=_top / App Bridge), because new tabs are blocked
-// in the admin's sandboxed frame. After logging in, AXQEN shows a 'Back to Shopify admin' button.
-document.querySelectorAll("a[data-open]").forEach(function (a) {
-  a.addEventListener("click", function (e) {
-    if (!window.shopify) return; // not inside the admin: the normal link works
-    e.preventDefault();
-    window.open(a.href, "_top"); // App Bridge moves the whole window to AXQEN (new tabs are blocked in the admin frame)
+async function token() {
+  if (!window.shopify || !shopify.idToken) throw new Error("Open AXQEN AI from your Shopify admin and try again.");
+  return shopify.idToken();
+}
+async function api(method, body) {
+  var r = await fetch("/api/shopify/embedded", {
+    method: method,
+    headers: Object.assign({ Authorization: "Bearer " + (await token()) }, body ? { "Content-Type": "application/json" } : {}),
+    body: body ? JSON.stringify(body) : undefined,
   });
-});
-// Log in inside the admin: the session token proves the store, the password proves the AXQEN account.
+  var d = await r.json().catch(function () { return {}; });
+  if (!r.ok) throw new Error(d.error || "Something went wrong. Try again.");
+  return d;
+}
+function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function when(iso) { return new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }); }
+
+// ── Not linked yet: log in with an AXQEN seller account, right here ──
 var form = document.getElementById("link-form");
 if (form) form.addEventListener("submit", async function (e) {
   e.preventDefault();
   var btn = document.getElementById("link-submit"), err = document.getElementById("link-error");
   err.hidden = true; btn.disabled = true; btn.textContent = "Connecting…";
   try {
-    if (!window.shopify || !shopify.idToken) throw new Error("Open AXQEN AI from your Shopify admin and try again.");
-    var token = await shopify.idToken();
     var r = await fetch("/api/shopify/link", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + (await token()) },
       body: JSON.stringify({ email: form.email.value, password: form.password.value }),
     });
     var d = await r.json().catch(function () { return {}; });
@@ -41,28 +47,62 @@ if (form) form.addEventListener("submit", async function (e) {
     btn.disabled = false; btn.textContent = "Connect to my AXQEN account";
   }
 });
-(async function () {
-  async function status() {
-    if (!window.shopify || !shopify.idToken) return null;
-    const token = await shopify.idToken();
-    const r = await fetch("/api/shopify/status", { headers: { Authorization: "Bearer " + token } });
-    return r.ok ? r.json() : null;
-  }
-  const waiting = !document.getElementById("live-orders");
-  for (let i = 0; i < (waiting ? 60 : 1); i++) {
+
+// ── Linked: connection, sync, disconnect and recent orders ──
+var panel = document.getElementById("connected");
+async function load() {
+  var d = await api("GET");
+  if (!d.connected) { location.reload(); return; }
+  var st = document.getElementById("live-status");
+  st.replaceChildren(el("p", d.lastSyncError ? "warn" : "ok", d.lastSyncError || ("Orders sync automatically every hour" + (d.lastSyncAt ? ". Last synced " + when(d.lastSyncAt) : "") + ".")));
+  var c = d.counts || {}, total = 0; Object.keys(c).forEach(function (k) { if (k !== "HIDDEN") total += c[k]; });
+  var stats = document.getElementById("stats"); stats.replaceChildren();
+  [["Orders in AXQEN", total], ["Shipped / in transit", (c.SHIPPED || 0) + (c.IN_TRANSIT || 0)], ["Delivered", c.DELIVERED || 0], ["Returned (RTO)", c.RTO || 0]].forEach(function (x) {
+    var box = el("div"); box.appendChild(el("span", null, String(x[1]))); box.appendChild(document.createTextNode(x[0])); stats.appendChild(box);
+  });
+  var wrap = document.getElementById("orders"); wrap.replaceChildren();
+  if (!d.orders.length) { wrap.appendChild(el("p", "muted", "No Shopify orders in AXQEN yet. New orders appear here within minutes of being placed.")); return; }
+  var t = el("table"), head = el("tr");
+  ["Order", "Date", "Amount", "Payment", "Status", "Tracking"].forEach(function (h) { head.appendChild(el("th", null, h)); });
+  t.appendChild(head);
+  d.orders.forEach(function (o) {
+    var tr = el("tr");
+    tr.appendChild(el("td", "strong", "#" + o.number));
+    tr.appendChild(el("td", null, when(o.date)));
+    tr.appendChild(el("td", null, "₹" + Number(o.amount).toLocaleString("en-IN")));
+    tr.appendChild(el("td", null, o.payment));
+    tr.appendChild(el("td", null, o.status));
+    tr.appendChild(el("td", null, o.awb ? (o.courier ? o.courier + " · " : "") + o.awb : "Not shipped yet"));
+    t.appendChild(tr);
+  });
+  wrap.appendChild(t);
+}
+if (panel) {
+  load().catch(function (x) { document.getElementById("orders").replaceChildren(el("p", "err", x.message)); });
+  var syncBtn = document.getElementById("sync-btn"), msg = document.getElementById("action-msg");
+  syncBtn.addEventListener("click", async function () {
+    syncBtn.disabled = true; syncBtn.textContent = "Syncing…"; msg.hidden = true;
     try {
-      const s = await status();
-      if (s && waiting && s.connected) { location.reload(); return; }
-      if (s && !waiting && s.connected) {
-        document.getElementById("live-orders").textContent = String(s.orders);
-        const el = document.getElementById("live-status");
-        const p = document.createElement("p");
-        p.className = s.lastSyncError ? "warn" : "ok";
-        p.textContent = s.lastSyncError || ("Orders sync automatically every hour" + (s.lastSyncAt ? ". Last synced " + new Date(s.lastSyncAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "") + ".");
-        el.replaceChildren(p);
-      }
-    } catch (e) { /* keep the server-rendered status */ }
-    if (waiting) await new Promise(r => setTimeout(r, 5000));
+      var r = await api("POST", { action: "sync" });
+      msg.className = "ok"; msg.textContent = "Orders synced: " + r.created + " new, " + r.updated + " updated.";
+      await load();
+    } catch (x) { msg.className = "err"; msg.textContent = x.message; }
+    msg.hidden = false; syncBtn.disabled = false; syncBtn.textContent = "Sync orders now";
+  });
+  var discBtn = document.getElementById("disconnect-btn"), armed = false;
+  discBtn.addEventListener("click", async function () {
+    if (!armed) { armed = true; discBtn.textContent = "Click again to disconnect"; setTimeout(function () { armed = false; discBtn.textContent = "Disconnect store"; }, 5000); return; }
+    discBtn.disabled = true; discBtn.textContent = "Disconnecting…";
+    try { await api("POST", { action: "disconnect" }); location.reload(); }
+    catch (x) { msg.className = "err"; msg.textContent = x.message; msg.hidden = false; discBtn.disabled = false; discBtn.textContent = "Disconnect store"; }
+  });
+}
+
+// ── Waiting to be linked: reload once an account is linked (e.g. from the website) ──
+if (form) (async function () {
+  for (var i = 0; i < 60; i++) {
+    await new Promise(function (r) { setTimeout(r, 5000); });
+    try { var d = await api("GET"); if (d.connected) { location.reload(); return; } } catch (e) {}
   }
 })();
 `;
@@ -83,7 +123,6 @@ export async function GET(req: NextRequest) {
   const pending = store ? null : await getPendingInstall(shop);
   if (!store && !pending) return topLevelRedirectResponse(shop, installAuthorizeUrl(shop));
 
-  const base = appUrl();
   let body: string;
   if (store) {
     const who = store.seller.brandName || store.seller.name || store.seller.email;
@@ -92,16 +131,22 @@ export async function GET(req: NextRequest) {
       ? `<p class="warn">${esc(store.lastSyncError)}</p>`
       : `<p class="ok">Orders sync automatically every hour${store.lastSyncAt ? `. Last synced ${esc(when(store.lastSyncAt))}` : ""}.</p>`;
     body = `
-      <p class="eyebrow">Connected</p>
-      <h1>${esc(store.storeName)} is connected to AXQEN</h1>
-      <p>AXQEN account: <b>${esc(who)}</b></p>
-      <div id="live-status">${status}</div>
-      <div class="stats"><div><span id="live-orders">${orders}</span>Shopify orders in AXQEN</div></div>
-      <p>Order confirmation calls, shipping, NDR and returns, payouts and profit reports are run from your AXQEN dashboard.</p>
-      <a class="btn" data-open href="${base}/seller" target="_top">Open AXQEN dashboard</a>
-      <a class="link" data-open href="${base}/seller/shopify" target="_top">Store connection settings</a>`;
+      <div id="connected" class="stack">
+        <p class="eyebrow">Connected</p>
+        <h1>${esc(store.storeName)} is connected to AXQEN</h1>
+        <p>AXQEN account: <b>${esc(who)}</b></p>
+        <div id="live-status">${status}</div>
+        <div class="row">
+          <button id="sync-btn" class="btn" type="button">Sync orders now</button>
+          <button id="disconnect-btn" class="btn ghost" type="button">Disconnect store</button>
+        </div>
+        <p id="action-msg" role="status" hidden></p>
+        <div id="stats" class="stats"><div><span id="live-orders">${orders}</span>Orders in AXQEN</div></div>
+        <h2>Recent orders</h2>
+        <div id="orders" class="table-wrap"><p class="muted">Loading orders…</p></div>
+        <p class="muted">The AXQEN team confirms COD orders by phone, books shipments, follows up failed deliveries and handles returns. Payouts, NDR and profit reports are in your full AXQEN dashboard at www.axqen.app (log in with your AXQEN account).</p>
+      </div>`;
   } else {
-    const claimUrl = `${base}/seller/shopify?claim=${encodeURIComponent(signClaim(shop))}`;
     body = `
       <p class="eyebrow">One more step</p>
       <h1>Finish connecting ${esc(pending!.storeName)} to AXQEN</h1>
@@ -115,7 +160,6 @@ export async function GET(req: NextRequest) {
         <button id="link-submit" class="btn" type="submit">Connect to my AXQEN account</button>
       </form>
       <p class="muted">New to AXQEN? Create an account at <b>www.axqen.app/signup</b>, then come back here and log in.</p>
-      <p class="muted">Prefer the website? Open this link in your browser: <span class="copy">${esc(claimUrl)}</span></p>
       <p class="muted">Need help? Write to connect@vrinandyaventures.in</p>`;
   }
 
@@ -130,7 +174,7 @@ export async function GET(req: NextRequest) {
   :root { --ink:#0F1729; --muted:#4A5568; --blue:#1D5CFF; --line:#E3E8F2; --bg:#F4F6FB; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font-family:Inter,-apple-system,"Segoe UI",Arial,sans-serif; padding:24px 16px; }
-  main { max-width:640px; margin:0 auto; background:#FBFCFF; border:1px solid var(--line); border-radius:16px; padding:28px; display:flex; flex-direction:column; gap:12px; }
+  main { max-width:880px; margin:0 auto; background:#FBFCFF; border:1px solid var(--line); border-radius:16px; padding:28px; display:flex; flex-direction:column; gap:12px; }
   .eyebrow { font-size:12px; font-weight:700; letter-spacing:2px; text-transform:uppercase; color:var(--blue); margin:0; }
   h1 { font-size:22px; line-height:1.25; margin:0; text-wrap:balance; }
   p { font-size:14px; line-height:1.55; color:var(--muted); margin:0; }
@@ -148,6 +192,19 @@ export async function GET(req: NextRequest) {
   .btn { display:inline-block; align-self:flex-start; background:var(--blue); color:#fff; font-weight:700; font-size:14px; text-decoration:none; padding:11px 18px; border-radius:10px; margin-top:6px; }
   .btn:focus-visible, .link:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
   .link { font-size:13px; color:var(--blue); font-weight:600; }
+  h2 { font-size:16px; margin:10px 0 0; }
+  .stack { display:flex; flex-direction:column; gap:12px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; }
+  .row .btn { margin-top:0; }
+  button.btn { border:0; cursor:pointer; font:inherit; font-weight:700; font-size:14px; }
+  button.btn:disabled { opacity:.6; cursor:default; }
+  .btn.ghost { background:#fff; color:#B91C1C; border:1px solid var(--line); }
+  .stats { display:flex; gap:10px; flex-wrap:wrap; }
+  .table-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:12px; background:#fff; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:1px; color:#8A94A8; padding:10px 12px; background:#F7F9FD; }
+  td { padding:10px 12px; border-top:1px solid var(--line); color:var(--ink); white-space:nowrap; }
+  td.strong { font-weight:700; }
   .copy { display:block; margin-top:4px; padding:8px 10px; background:#EEF2FB; border-radius:8px; font-family:ui-monospace,Consolas,monospace; font-size:11px; color:#0F1729; word-break:break-all; user-select:all; }
 </style>
 </head><body><main>${body}</main>

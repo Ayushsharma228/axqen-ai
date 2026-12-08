@@ -1,5 +1,6 @@
 "use client";
 
+import { askCancelReason } from "@/components/cancel-reason-dialog";
 import { useState, useEffect, useCallback } from "react";
 import { Plus, X, Loader2, CalendarDays, CheckCircle2, Download, ChevronLeft, ChevronRight, Pencil, Truck, Printer, Search } from "lucide-react";
 import { OrderDrawer, STATUS_TONE } from "@/components/admin/order-drawer";
@@ -272,8 +273,13 @@ export default function AdminOrdersPage() {
   const refresh = async () => { await Promise.all([fetchOrders(), fetchCounts()]); };
 
   async function setOrderStatus(orderId: string, status: string) {
+    let reason: string | null = null;
+    if (status === "CANCELLED") {
+      reason = await askCancelReason({ orderLabel: orders.find(o => o.id === orderId)?.externalOrderId });
+      if (!reason) return;
+    }
     const res = await fetch("/api/admin/orders/update-status", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderId, status }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderId, status, reason }),
     });
     if (!res.ok) { const d = await res.json().catch(() => ({})); alert(d.error || "Couldn't update the status"); }
     await refresh();
@@ -308,12 +314,17 @@ export default function AdminOrdersPage() {
 
   async function handleBulkStatusUpdate() {
     if (!bulkStatus) return;
-    if (!confirm(`Set ${selected.size} order(s) to ${STATUS_TONE[bulkStatus]?.label ?? bulkStatus}?`)) return;
+    let reason: string | null = null;
+    if (bulkStatus === "CANCELLED") {
+      reason = await askCancelReason({ count: selected.size });
+      if (!reason) return;
+    } else if (!confirm(`Set ${selected.size} order(s) to ${STATUS_TONE[bulkStatus]?.label ?? bulkStatus}?`)) return;
     setBulkUpdating(true);
-    await fetch("/api/admin/orders/bulk-update-status", {
+    const res = await fetch("/api/admin/orders/bulk-update-status", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderIds: Array.from(selected), status: bulkStatus }),
+      body: JSON.stringify({ orderIds: Array.from(selected), status: bulkStatus, reason }),
     });
+    if (!res.ok) { const d = await res.json().catch(() => ({})); alert(d.error || "Couldn't update the orders"); }
     setSelected(new Set()); setBulkStatus("");
     await refresh();
     setBulkUpdating(false);

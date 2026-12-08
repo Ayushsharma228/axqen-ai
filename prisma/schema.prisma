@@ -677,6 +677,9 @@ model Order {
   remittedAt      DateTime?
   remittanceTxId  String?
   ndrReason       String?
+  // Why the order was cancelled (required for manual cancels), and when
+  cancelReason    String?
+  cancelledAt     DateTime?
   ndrStatus       String?
   ndrAttempts     Int          @default(0)
   ndrActionTaken  String?

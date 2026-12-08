@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { CANCEL_REASON_REQUIRED, readCancelReason } from "@/lib/cancel-reason";
 import { canDoOrderOps } from "@/lib/staff";
 import { AXQEN_EDIT_MARK } from "@/lib/order-address";
 import { BLOCKED_MESSAGE, ordersBlockedFor } from "@/lib/plan-billing";
@@ -160,7 +161,11 @@ export async function POST(req: NextRequest) {
       if (!["NEW", "PROCESSING"].includes(order.status)) {
         return NextResponse.json({ error: "Only orders that haven't shipped can be cancelled here" }, { status: 400 });
       }
+      const cancelReason = readCancelReason(body.reason);
+      if (!cancelReason) return NextResponse.json({ error: CANCEL_REASON_REQUIRED }, { status: 400 });
       orderData.status = "CANCELLED";
+      orderData.cancelReason = cancelReason;
+      orderData.cancelledAt = now;
       orderData.confirmationStatus = "FAILED";
       orderData.confirmationFailedAt = now;
       orderData.confirmationChannel = "MANUAL";
@@ -169,7 +174,7 @@ export async function POST(req: NextRequest) {
     const label = value ? finalMeta(value)!.label : "cleared";
     const ops = [
       prisma.orderTimeline.create({
-        data: { ...base, eventType: CONF_EVENT.FINAL, event: `Confirmation final status: ${label}`, metadata: { value } },
+        data: { ...base, eventType: CONF_EVENT.FINAL, event: `Confirmation final status: ${label}${orderData.cancelReason ? `. Reason: ${orderData.cancelReason}` : ""}`, metadata: { value, reason: orderData.cancelReason ?? null } },
       }),
       ...(Object.keys(orderData).length ? [prisma.order.update({ where: { id: orderId }, data: orderData as never })] : []),
     ];
@@ -179,7 +184,7 @@ export async function POST(req: NextRequest) {
           userId: order.sellerId,
           type: "ORDER_UPDATE",
           title: "Order cancelled after confirmation call",
-          message: `Order ${order.externalOrderId} was cancelled by the AXQEN team. See COD Confirmation for the reason.`,
+          message: `Order ${order.externalOrderId} was cancelled by the AXQEN team. Reason: ${orderData.cancelReason}`,
           data: { orderId },
         },
       }) as never);

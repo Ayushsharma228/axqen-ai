@@ -1,5 +1,6 @@
 "use client";
 
+import { askCancelReason } from "@/components/cancel-reason-dialog";
 import { useState, useEffect, useCallback } from "react";
 import { Loader2, Pencil, X, Check } from "lucide-react";
 import { PageHero } from "@/components/layout/page-hero";
@@ -123,13 +124,13 @@ export default function AdminOrderConfirmationPage() {
   }
 
   async function setFinal(o: Order, value: string | null) {
+    let reason: string | null = null;
     if (value === "CANCELLED") {
-      const msg = o.confirmation.remark?.text
-        ? `Cancel order ${o.externalOrderId}? The seller will be notified.`
-        : `Cancel order ${o.externalOrderId} without a remark? The seller will only see the last call outcome as the reason.`;
-      if (!confirm(msg)) return;
+      // A reason is required; the seller is notified with it.
+      reason = await askCancelReason({ orderLabel: o.externalOrderId });
+      if (!reason) return;
     }
-    const ok = await post(o.id, { action: "final", value }, `${o.id}:f`);
+    const ok = await post(o.id, { action: "final", value, reason }, `${o.id}:f`);
     if (!ok) return;
     patchLocal(o.id, x => ({
       ...x,

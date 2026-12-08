@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { CANCEL_REASON_REQUIRED, readCancelReason } from "@/lib/cancel-reason";
 import { dispatchEvent } from "@/lib/automation/engine";
 import { getCarrierTrackingUrl } from "@/lib/shipping-adapters";
 
@@ -87,8 +88,12 @@ export async function POST(
     orderUpdate.supplierId = null;
     orderUpdate.supplierStatus = "REJECTED";
     if (action === "CANCEL_ORDER") {
+      const cancelReason = readCancelReason(note);
+      if (!cancelReason) return NextResponse.json({ error: CANCEL_REASON_REQUIRED }, { status: 400 });
       orderUpdate.status = "CANCELLED";
-      orderUpdate.supplierNote = note ? `Supplier cancelled: ${note}` : "Supplier cancelled";
+      orderUpdate.supplierNote = `Supplier cancelled: ${cancelReason}`;
+      orderUpdate.cancelReason = `Supplier cancelled: ${cancelReason}`;
+      orderUpdate.cancelledAt = new Date();
     }
   }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { askCancelReason } from "@/components/cancel-reason-dialog";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Search, RefreshCw, Truck, Pencil, Printer, AlertTriangle, ChevronRight, MapPin } from "lucide-react";
 import { OrderDrawer } from "@/components/admin/order-drawer";
@@ -90,7 +91,9 @@ export default function ShipmentsPage() {
     setAwbOrder(null); load();
   }
   async function setStatus(orderId: string, status: string) {
-    const res = await fetch("/api/admin/orders/update-status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderId, status }) });
+    let reason: string | null = null;
+    if (status === "CANCELLED") { reason = await askCancelReason(); if (!reason) return; }
+    const res = await fetch("/api/admin/orders/update-status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderId, status, reason }) });
     if (!res.ok) { const d = await res.json().catch(() => ({})); alert(d.error || "Couldn't update the status"); }
     load();
   }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { CANCEL_REASON_REQUIRED, readCancelReason } from "@/lib/cancel-reason";
 import { generateSettlement } from "@/lib/settlement-service";
 import { reverseSettlement } from "@/lib/rto-service";
 import {
@@ -17,7 +18,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { orderId, status, orderDate } = await req.json();
+  const { orderId, status, orderDate, reason } = await req.json();
+  const cancelReason = status === "CANCELLED" ? readCancelReason(reason) : null;
+  if (status === "CANCELLED" && !cancelReason) return NextResponse.json({ error: CANCEL_REASON_REQUIRED }, { status: 400 });
   if (!orderId || !status) {
     return NextResponse.json({ error: "orderId and status required" }, { status: 400 });
   }
@@ -30,6 +33,7 @@ export async function POST(req: NextRequest) {
     data: {
       status: status as never,
       ...(orderDate ? { createdAt: new Date(orderDate) } : {}),
+      ...(cancelReason ? { cancelReason, cancelledAt: new Date() } : {}),
     },
   });
 
@@ -40,7 +44,7 @@ export async function POST(req: NextRequest) {
       actorRole: "ADMIN",
       actorId:   session.user.id,
       event:     `STATUS_CHANGED_TO_${status}`,
-      details:   `Status updated to ${status} by admin`,
+      details:   cancelReason ? `Cancelled by admin. Reason: ${cancelReason}` : `Status updated to ${status} by admin`,
     },
   });
 

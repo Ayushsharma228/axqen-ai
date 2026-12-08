@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { CANCEL_REASON_REQUIRED, readCancelReason } from "@/lib/cancel-reason";
 import { dispatchEvent } from "@/lib/automation/engine";
 import { generateSettlement } from "@/lib/settlement-service";
 import { ensureSellerActivation, updateActivation } from "@/lib/activation/engine";
@@ -17,7 +18,9 @@ export async function POST(req: NextRequest) {
   if (!session || session.user.role !== "ADMIN")
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { orderIds, status } = await req.json();
+  const { orderIds, status, reason } = await req.json();
+  const cancelReason = status === "CANCELLED" ? readCancelReason(reason) : null;
+  if (status === "CANCELLED" && !cancelReason) return NextResponse.json({ error: CANCEL_REASON_REQUIRED }, { status: 400 });
 
   if (!Array.isArray(orderIds) || orderIds.length === 0)
     return NextResponse.json({ error: "orderIds required" }, { status: 400 });
@@ -27,7 +30,7 @@ export async function POST(req: NextRequest) {
   // Update all orders
   await prisma.order.updateMany({
     where: { id: { in: orderIds } },
-    data:  { status: status as never },
+    data:  { status: status as never, ...(cancelReason ? { cancelReason, cancelledAt: new Date() } : {}) },
   });
 
   // Record status change in timeline for each order
@@ -37,7 +40,7 @@ export async function POST(req: NextRequest) {
       actorRole: "ADMIN",
       actorId:   session.user.id,
       event:     `STATUS_CHANGED_TO_${status}`,
-      details:   `Status updated to ${status} by admin (bulk)`,
+      details:   cancelReason ? `Cancelled by admin (bulk). Reason: ${cancelReason}` : `Status updated to ${status} by admin (bulk)`,
     })),
     skipDuplicates: true,
   });

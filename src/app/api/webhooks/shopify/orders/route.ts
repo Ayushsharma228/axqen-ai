@@ -379,6 +379,10 @@ async function handleExistingOrder(
       customerEmail: (shopifyOrder.email as string) || (customer?.email as string) || undefined,
       // An address corrected by the AXQEN team is kept; Shopify's copy doesn't overwrite it
       ...(customerAddress && !isAxqenEditedAddress(existing.customerAddress) ? { customerAddress } : {}),
+      // Cancelled on Shopify: keep Shopify's reason (customer, inventory, fraud, declined, other)
+      ...(finalStatus === "CANCELLED" && existing.status !== "CANCELLED"
+        ? { cancelReason: `Cancelled on Shopify${shopifyOrder.cancel_reason ? ` (${String(shopifyOrder.cancel_reason).toLowerCase()})` : ""}`, cancelledAt: new Date() }
+        : {}),
       totalAmount: parseFloat((shopifyOrder.total_price as string) ?? "0"),
       rawData: shopifyOrder as never,
     },

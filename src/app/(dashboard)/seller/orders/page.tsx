@@ -1,5 +1,6 @@
 "use client";
 
+import { askCancelReason } from "@/components/cancel-reason-dialog";
 import { useState, useEffect, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -187,12 +188,13 @@ export default function SellerOrdersPage() {
   }
 
   async function handleCancel(order: Order) {
-    if (!confirm(`Cancel order #${order.externalOrderId}? This can't be undone.`)) return;
+    const reason = await askCancelReason({ orderLabel: `#${order.externalOrderId.replace(/^#/, "")}` });
+    if (!reason) return;
     setCancelling(order.id);
     const res = await fetch("/api/seller/orders/cancel", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderId: order.id }),
+      body: JSON.stringify({ orderId: order.id, reason }),
     });
     if (!res.ok) { const d = await res.json().catch(() => ({})); setSyncError(d.error || "Couldn't cancel the order"); }
     await fetchOrders(); setCancelling(null);

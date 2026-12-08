@@ -40,7 +40,7 @@ const ORDERS_QUERY = `query Orders($after: String) {
     pageInfo { hasNextPage endCursor }
     nodes {
       id legacyResourceId name createdAt email phone currencyCode
-      displayFinancialStatus displayFulfillmentStatus paymentGatewayNames
+      displayFinancialStatus displayFulfillmentStatus paymentGatewayNames cancelReason
       totalPriceSet { shopMoney { amount } }
       customerJourneySummary { firstVisit { landingPage } }
       shippingAddress { firstName lastName address1 address2 city province zip phone }
@@ -51,7 +51,7 @@ const ORDERS_QUERY = `query Orders($after: String) {
 
 type GqlOrder = {
   id: string; legacyResourceId: string; name: string; createdAt: string; email: string | null; phone: string | null; currencyCode: string;
-  displayFinancialStatus: string | null; displayFulfillmentStatus: string; paymentGatewayNames: string[];
+  displayFinancialStatus: string | null; displayFulfillmentStatus: string; paymentGatewayNames: string[]; cancelReason: string | null;
   totalPriceSet: { shopMoney: { amount: string } };
   customerJourneySummary: { firstVisit: { landingPage: string | null } | null } | null;
   shippingAddress: { firstName: string | null; lastName: string | null; address1: string | null; address2: string | null; city: string | null; province: string | null; zip: string | null; phone: string | null } | null;
@@ -69,6 +69,7 @@ function toRestOrder(o: GqlOrder): Record<string, unknown> {
     financial_status: (o.displayFinancialStatus ?? "").toLowerCase(),
     fulfillment_status: FULFILLMENT[o.displayFulfillmentStatus] ?? null,
     payment_gateway: gateways.toLowerCase(), payment_gateway_names: o.paymentGatewayNames ?? [],
+    cancel_reason: o.cancelReason ? o.cancelReason.toLowerCase() : null,
     payment_details: { payment_method_name: gateways },
     total_price: o.totalPriceSet?.shopMoney?.amount ?? "0",
     landing_site: o.customerJourneySummary?.firstVisit?.landingPage ?? null,
@@ -136,6 +137,7 @@ export async function syncShopifyOrders(sellerId: string): Promise<{ created: nu
     customerAddress: Prisma.InputJsonValue | undefined;
     totalAmount: number; rawData: Prisma.InputJsonValue;
     utmSource: string | null; utmMedium: string | null; utmCampaign: string | null;
+    cancelReason?: string;
   }[] = [];
 
   // Only collect externalOrderIds in this sync batch for safe item replacement
@@ -184,6 +186,9 @@ export async function syncShopifyOrders(sellerId: string): Promise<{ created: nu
         totalAmount: parseFloat(so.total_price as string),
         rawData: so as Prisma.InputJsonValue,
         ...utm,
+        // Newly cancelled on Shopify: keep Shopify's reason
+        cancelReason: finalStatus === OrderStatus.CANCELLED && existing.status !== OrderStatus.CANCELLED
+          ? `Cancelled on Shopify${so.cancel_reason ? ` (${so.cancel_reason})` : ""}` : undefined,
       });
     } else {
       toCreate.push({
@@ -221,6 +226,7 @@ export async function syncShopifyOrders(sellerId: string): Promise<{ created: nu
             utmSource: u.utmSource,
             utmMedium: u.utmMedium,
             utmCampaign: u.utmCampaign,
+            ...(u.cancelReason ? { cancelReason: u.cancelReason, cancelledAt: new Date() } : {}),
           },
         })
       )

@@ -32,10 +32,13 @@ export default function AdminLoginPage() {
     const res = await fetch("/api/auth/session");
     const session = await res.json();
 
-    if (session?.user?.role === "ADMIN") {
-      window.location.href = "/admin";
+    // AXQEN team login: each staff role goes to its own dashboard.
+    const role = session?.user?.role;
+    const home: Record<string, string> = { ADMIN: "/admin", OPS: "/team", SALES: "/sales", SUPPLIER: "/supplier" };
+    if (role && home[role]) {
+      window.location.href = home[role];
     } else {
-      setError("Access denied. Admin accounts only.");
+      setError("This login is for the AXQEN team. Sellers, please log in at axqen.app/login.");
       setLoading(false);
     }
   }
@@ -54,10 +57,10 @@ export default function AdminLoginPage() {
             <div className="flex items-center gap-2 mb-1">
               <Shield className="w-4 h-4 text-purple-600" />
               <span className="text-xs font-semibold tracking-widest uppercase text-purple-600">
-                Admin Zone
+                AXQEN Team
               </span>
             </div>
-            <h2 className="text-2xl font-bold text-gray-900">Admin Login</h2>
+            <h2 className="text-2xl font-bold text-gray-900">Team Login</h2>
             <p className="text-gray-400 text-sm mt-0.5">Restricted access — authorised personnel only</p>
           </div>
           <Link href="/login" className="text-xs text-gray-400 hover:text-gray-600 underline">
@@ -83,7 +86,7 @@ export default function AdminLoginPage() {
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 required
-                placeholder="Enter admin email"
+                placeholder="Enter your work email"
                 className="w-full pl-9 pr-4 py-3 border border-gray-200 rounded-xl text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-400 bg-gray-50"
               />
             </div>
@@ -118,7 +121,7 @@ export default function AdminLoginPage() {
             disabled={loading}
             className="w-full py-3 bg-purple-600 hover:bg-purple-700 text-white font-semibold rounded-xl transition-colors disabled:opacity-50 mt-1"
           >
-            {loading ? "Signing in..." : "Sign In to Admin"}
+            {loading ? "Signing in..." : "Sign in"}
           </button>
         </form>
 

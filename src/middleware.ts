@@ -46,6 +46,13 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
+  // ── Order team routes (COD confirmation, NDR, shipping) ──────────────────
+  if (pathname.startsWith("/team")) {
+    if (!token) return NextResponse.redirect(new URL("/login", req.url));
+    if (role !== "OPS" && role !== "ADMIN") return NextResponse.redirect(new URL("/login", req.url));
+    return NextResponse.next();
+  }
+
   // ── Sales routes ──────────────────────────────────────────────────────────
   if (pathname.startsWith("/sales")) {
     if (!token) return NextResponse.redirect(new URL("/login", req.url));
@@ -58,5 +65,5 @@ export async function middleware(req: NextRequest) {
 
 export const config = {
   // Match all dashboard routes — login exclusion is handled inside the function above
-  matcher: ["/admin/:path*", "/seller/:path*", "/supplier/:path*", "/sales/:path*"],
+  matcher: ["/admin/:path*", "/seller/:path*", "/supplier/:path*", "/sales/:path*", "/team/:path*"],
 };

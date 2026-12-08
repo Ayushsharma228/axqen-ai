@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { canDoOrderOps } from "@/lib/staff";
 import { emailNdrActionedByAdmin } from "@/lib/email";
 import { takeNdrAction } from "@/lib/ndr";
 
@@ -8,7 +9,7 @@ import { takeNdrAction } from "@/lib/ndr";
 // Sent to the shipment's courier (Shipdaak or Delhivery), then recorded on the order.
 export async function POST(req: NextRequest) {
   const session = await getRouteSession(req);
-  if (!session || session.user.role !== "ADMIN") {
+  if (!session || !canDoOrderOps(session.user.role)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

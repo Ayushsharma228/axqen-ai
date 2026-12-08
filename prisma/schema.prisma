@@ -11,6 +11,7 @@ enum Role {
   SELLER
   SUPPLIER
   SALES
+  OPS // Order team: COD confirmation calls, NDR calls, shipping (the /team dashboard)
 }
 
 enum SalesStage {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { canDoOrderOps } from "@/lib/staff";
 import { getCarrierTrackingUrl } from "@/lib/shipping-adapters";
 import { BLOCKED_MESSAGE, ordersBlockedFor } from "@/lib/plan-billing";
 import {
@@ -9,7 +10,7 @@ import {
 
 async function requireAdmin(req: NextRequest) {
   const session = await getRouteSession(req);
-  return session?.user.role === "ADMIN" ? session : null;
+  return canDoOrderOps(session?.user.role) ? session : null;
 }
 
 // GET: warehouses + couriers for the Ship modal.

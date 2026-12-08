@@ -2,12 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { canDoOrderOps } from "@/lib/staff";
 import { NDR_ORDER_SELECT, buildNdrCards, ndrSince, ndrStats, ndrTab } from "@/lib/ndr";
 
 // GET ?tab=ACTION_NEEDED|REATTEMPT|DELIVERED|RTO|ALL &sellerId &search &days
 export async function GET(req: NextRequest) {
   const session = await getRouteSession(req);
-  if (!session || session.user.role !== "ADMIN") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!session || !canDoOrderOps(session.user.role)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const sp = req.nextUrl.searchParams;
   const tab = (sp.get("tab") ?? "ACTION_NEEDED").toUpperCase();

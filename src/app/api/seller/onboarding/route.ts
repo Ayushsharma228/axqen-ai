@@ -85,21 +85,8 @@ export async function PATCH(req: NextRequest) {
       triggerActivationUpdate();
       return NextResponse.json({ ok: true });
     }
-    // Only the last 4 digits are kept (privacy policy section 4); the full number is never stored.
-    const aadhaarDigits = String(body.aadhaarNumber ?? "").replace(/\D/g, "");
-    if (aadhaarDigits.length !== 12)
-      return NextResponse.json({ error: "Enter your 12-digit Aadhaar number" }, { status: 400 });
-    await prisma.user.update({
-      where: { id: session.user.id },
-      data: {
-        agreementAccepted:   true,
-        agreementAcceptedAt: new Date(),
-        aadhaarNumber:       `XXXX XXXX ${aadhaarDigits.slice(-4)}`,
-        kycStatus:           "SUBMITTED",
-      },
-    });
-    triggerActivationUpdate();
-    return NextResponse.json({ ok: true });
+    // Identity is verified only through DigiLocker; a typed Aadhaar number is no longer accepted.
+    return NextResponse.json({ error: "Verify your identity with DigiLocker to continue." }, { status: 400 });
   }
 
   // ── Complete (called after payment is verified) ────────────────────────────

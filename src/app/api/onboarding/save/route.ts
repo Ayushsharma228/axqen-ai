@@ -50,16 +50,8 @@ export async function POST(req: NextRequest) {
     }
 
     if (step === "kyc") {
-      // Only the last 4 digits are kept; the full number and document images are never stored.
-      const digits = String(body.aadhaarNumber ?? "").replace(/\D/g, "");
-      if (digits.length !== 12) {
-        return NextResponse.json({ error: "Enter valid 12-digit Aadhaar number" }, { status: 400 });
-      }
-      await prisma.user.update({
-        where: { id: userId },
-        data: { aadhaarNumber: `XXXX XXXX ${digits.slice(-4)}`, kycStatus: "SUBMITTED" },
-      });
-      return NextResponse.json({ success: true });
+      // Identity is verified only through DigiLocker (Onboarding → Verification).
+      return NextResponse.json({ error: "Verify your identity with DigiLocker from the onboarding page." }, { status: 400 });
     }
 
     if (step === "agreement") {

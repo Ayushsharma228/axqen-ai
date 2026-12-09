@@ -85,7 +85,7 @@ export default function PrivacyPolicyPage() {
             <h2 className="text-lg font-semibold text-gray-900 mb-2">7. Data Sharing</h2>
             <p>We do not sell your personal data. We share it only as needed to provide the service:</p>
             <ul className="list-disc pl-5 space-y-1 mt-2">
-              <li><strong>Courier and logistics partners</strong> (such as Delhivery and Shipdaak): delivery details needed to ship orders.</li>
+              <li><strong>Courier and logistics partners</strong> (such as Delhivery, Shipdaak and Shipway): delivery details needed to ship orders.</li>
               <li><strong>Suppliers and fulfilment partners:</strong> order and delivery details needed to fulfil shipments.</li>
               <li><strong>Communication providers:</strong> to send order and account emails and WhatsApp messages.</li>
               <li><strong>Payment processors:</strong> for online payments where used. We do not store card details.</li>

@@ -82,47 +82,98 @@ export function EnterAwbModal({ order, onClose, onSaved }: {
   );
 }
 
-// ── Ship via Shipdaak Modal ──────────────────────────────────────────────────
+// ── Ship via Shipdaak / Shipway ──────────────────────────────────────────────
+// Both aggregators share one pop-up: same API shape at /api/admin/<provider>. The picker shows only
+// when Shipway is set up; the last warehouse used is remembered per aggregator.
 
+type Provider = "shipdaak" | "shipway";
+const PROVIDER_NAME: Record<Provider, string> = { shipdaak: "Shipdaak", shipway: "Shipway" };
+const PROVIDER_ENV: Record<Provider, string> = { shipdaak: "SHIPDAAK_EMAIL and SHIPDAAK_PASSWORD", shipway: "SHIPWAY_USERNAME and SHIPWAY_LICENSE_KEY" };
+const PROVIDER_PREF_KEY = "axqen.ship.provider";
 const WH_PREF_KEY = "axqen.shipdaak.warehouse";
+const whKeyFor = (p: Provider) => (p === "shipdaak" ? WH_PREF_KEY : "axqen.shipway.warehouse");
+type Warehouse = { id: number | string; name: string; city?: string; zip?: string };
+type Courier = { id: number | string; name: string };
+
+function useAggregator() {
+  const [provider, setProviderState] = useState<Provider>("shipdaak");
+  const [shipwayOn, setShipwayOn] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [couriers, setCouriers] = useState<Courier[]>([]);
+  const [warehouseId, setWarehouseId] = useState("");
+  const [courierId, setCourierId] = useState("");
+
+  // Is Shipway set up? Pick the remembered aggregator if it's available.
+  useEffect(() => {
+    fetch("/api/admin/shipway").then(r => r.json()).then(d => {
+      const on = !!d.configured;
+      setShipwayOn(on);
+      let saved = "";
+      try { saved = localStorage.getItem(PROVIDER_PREF_KEY) ?? ""; } catch {}
+      if (on && saved === "shipway") setProviderState("shipway");
+    }).catch(() => {}).finally(() => setReady(true));
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    const name = PROVIDER_NAME[provider];
+    setLoading(true); setError(""); setWarehouses([]); setCouriers([]); setCourierId("");
+    fetch(`/api/admin/${provider}`).then(r => r.json()).then(d => {
+      if (!d.configured) setError(`${name} isn't set up yet. Add ${PROVIDER_ENV[provider]} in Vercel.`);
+      else if (d.error) setError(d.error);
+      const whs: Warehouse[] = d.warehouses ?? [];
+      setWarehouses(whs);
+      setCouriers(d.couriers ?? []);
+      let saved = "";
+      try { saved = localStorage.getItem(whKeyFor(provider)) ?? ""; } catch {}
+      const valid = whs.some(w => String(w.id) === saved);
+      setWarehouseId(valid ? saved : whs[0] ? String(whs[0].id) : "");
+    }).catch(() => setError(`Couldn't reach ${name}`)).finally(() => setLoading(false));
+  }, [provider, ready]);
+
+  const setProvider = (p: Provider) => { setProviderState(p); try { localStorage.setItem(PROVIDER_PREF_KEY, p); } catch {} };
+  const rememberWarehouse = () => { try { localStorage.setItem(whKeyFor(provider), warehouseId); } catch {} };
+
+  return { provider, setProvider, shipwayOn, name: PROVIDER_NAME[provider], api: `/api/admin/${provider}`,
+    loading: loading || !ready, error, setError, warehouses, couriers, warehouseId, setWarehouseId, courierId, setCourierId, rememberWarehouse };
+}
+
+function ProviderPicker({ agg, disabled }: { agg: ReturnType<typeof useAggregator>; disabled?: boolean }) {
+  if (!agg.shipwayOn) return null;
+  return (
+    <div role="radiogroup" aria-label="Shipping aggregator" className="grid grid-cols-2 gap-1 p-1 bg-gray-100 rounded-xl">
+      {(["shipdaak", "shipway"] as Provider[]).map(p => (
+        <button key={p} type="button" role="radio" aria-checked={agg.provider === p} disabled={disabled} onClick={() => agg.setProvider(p)}
+          className={`py-1.5 text-[13px] font-semibold rounded-lg transition-colors disabled:opacity-50 ${agg.provider === p ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-700"}`}>
+          {PROVIDER_NAME[p]}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function ShipdaakModal({ order, onClose, onShipped }: {
   order: ShipOrder;
   onClose: () => void;
   onShipped: () => Promise<void>;
 }) {
-  const [loading, setLoading]       = useState(true);
-  const [error, setError]           = useState("");
-  const [warehouses, setWarehouses] = useState<{ id: number; name: string; city?: string; zip?: string }[]>([]);
-  const [couriers, setCouriers]     = useState<{ id: number; name: string }[]>([]);
-  const [warehouseId, setWarehouseId] = useState("");
-  const [courierId, setCourierId]   = useState("");
+  const agg = useAggregator();
+  const { loading, error, setError, warehouses, couriers, warehouseId, setWarehouseId, courierId, setCourierId } = agg;
   const [weight, setWeight]   = useState("0.5");
   const [length, setLength]   = useState("23");
   const [breadth, setBreadth] = useState("13");
   const [height, setHeight]   = useState("4");
   const [shipping, setShipping] = useState(false);
 
-  useEffect(() => {
-    fetch("/api/admin/shipdaak").then((r) => r.json()).then((d) => {
-      if (!d.configured) setError("Shipdaak isn't set up yet. Add SHIPDAAK_EMAIL and SHIPDAAK_PASSWORD in Vercel.");
-      else if (d.error) setError(d.error);
-      setWarehouses(d.warehouses ?? []);
-      setCouriers(d.couriers ?? []);
-      let saved = "";
-      try { saved = localStorage.getItem(WH_PREF_KEY) ?? ""; } catch {}
-      const first = (d.warehouses ?? [])[0]?.id;
-      const valid = (d.warehouses ?? []).some((w: { id: number }) => String(w.id) === saved);
-      setWarehouseId(valid ? saved : first ? String(first) : "");
-    }).catch(() => setError("Couldn't reach Shipdaak")).finally(() => setLoading(false));
-  }, []);
-
   async function ship(e: React.FormEvent) {
     e.preventDefault();
     setShipping(true);
     setError("");
-    try { localStorage.setItem(WH_PREF_KEY, warehouseId); } catch {}
-    const res = await fetch("/api/admin/shipdaak", {
+    agg.rememberWarehouse();
+    const res = await fetch(agg.api, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "ship", orderId: order.id, warehouseId, courierId: courierId || undefined, weightKg: weight, length, breadth, height }),
@@ -141,7 +192,7 @@ export function ShipdaakModal({ order, onClose, onShipped }: {
       <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl">
         <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
           <div>
-            <h2 className="font-bold text-gray-900">Ship via Shipdaak</h2>
+            <h2 className="font-bold text-gray-900">Ship via {agg.name}</h2>
             <p className="text-xs text-gray-400 mt-0.5">Order #{order.externalOrderId} · {order.customerName ?? "—"} · ₹{order.totalAmount.toLocaleString("en-IN")}{order.paymentMode ? ` · ${order.paymentMode}` : ""}</p>
           </div>
           <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded-lg"><X className="w-5 h-5 text-gray-500" /></button>
@@ -151,12 +202,13 @@ export function ShipdaakModal({ order, onClose, onShipped }: {
           <div className="py-12 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-gray-300" /></div>
         ) : (
           <form onSubmit={ship} className="p-6 space-y-4">
+            <ProviderPicker agg={agg} disabled={shipping} />
             {error && <div className="px-3 py-2.5 rounded-lg text-sm bg-red-50 text-red-600 border border-red-100">{error}</div>}
 
             <div>
               <label htmlFor="sd-wh" className="block text-xs font-semibold text-gray-500 mb-1.5">Pickup warehouse</label>
               <select id="sd-wh" value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} required className={input}>
-                {warehouses.length === 0 && <option value="">No warehouses in Shipdaak</option>}
+                {warehouses.length === 0 && <option value="">No warehouses in {agg.name}</option>}
                 {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}{w.city ? ` · ${w.city}` : ""}{w.zip ? ` ${w.zip}` : ""}</option>)}
               </select>
             </div>
@@ -164,7 +216,7 @@ export function ShipdaakModal({ order, onClose, onShipped }: {
             <div>
               <label htmlFor="sd-courier" className="block text-xs font-semibold text-gray-500 mb-1.5">Courier</label>
               <select id="sd-courier" value={courierId} onChange={(e) => setCourierId(e.target.value)} className={input}>
-                <option value="">Auto (Shipdaak autoship rules)</option>
+                <option value="">Auto ({agg.name} courier rules)</option>
                 {couriers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
@@ -222,12 +274,9 @@ export function BulkShipdaakModal({ orders, onClose, onDone }: {
   onClose: () => void;
   onDone: () => Promise<void>;
 }) {
-  const [loading, setLoading]       = useState(true);
-  const [error, setError]           = useState("");
-  const [warehouses, setWarehouses] = useState<{ id: number; name: string; city?: string; zip?: string }[]>([]);
-  const [couriers, setCouriers]     = useState<{ id: number; name: string }[]>([]);
-  const [warehouseId, setWarehouseId] = useState("");
-  const [courierId, setCourierId]   = useState("");
+  const agg = useAggregator();
+  const { loading, error, setError, warehouses, couriers, warehouseId, setWarehouseId, courierId, setCourierId } = agg;
+  const [labelLinks, setLabelLinks] = useState<{ order: string; url: string | null }[] | null>(null);
   const [weight, setWeight]   = useState("0.5");
   const [length, setLength]   = useState("23");
   const [breadth, setBreadth] = useState("13");
@@ -239,20 +288,6 @@ export function BulkShipdaakModal({ orders, onClose, onDone }: {
     Object.fromEntries(orders.map(o => { const r = skipReason(o); return [o.id, r ? { state: "skipped", note: r } : { state: "waiting" }]; })),
   );
 
-  useEffect(() => {
-    fetch("/api/admin/shipdaak").then((r) => r.json()).then((d) => {
-      if (!d.configured) setError("Shipdaak isn't set up yet. Add SHIPDAAK_EMAIL and SHIPDAAK_PASSWORD in Vercel.");
-      else if (d.error) setError(d.error);
-      setWarehouses(d.warehouses ?? []);
-      setCouriers(d.couriers ?? []);
-      let saved = "";
-      try { saved = localStorage.getItem(WH_PREF_KEY) ?? ""; } catch {}
-      const first = (d.warehouses ?? [])[0]?.id;
-      const valid = (d.warehouses ?? []).some((w: { id: number }) => String(w.id) === saved);
-      setWarehouseId(valid ? saved : first ? String(first) : "");
-    }).catch(() => setError("Couldn't reach Shipdaak")).finally(() => setLoading(false));
-  }, []);
-
   const toShip = orders.filter(o => results[o.id]?.state === "waiting");
   const booked = orders.filter(o => results[o.id]?.state === "done");
   const failed = orders.filter(o => results[o.id]?.state === "failed");
@@ -261,21 +296,21 @@ export function BulkShipdaakModal({ orders, onClose, onDone }: {
   async function shipAll(e: React.FormEvent) {
     e.preventDefault();
     setRunning(true); setError("");
-    try { localStorage.setItem(WH_PREF_KEY, warehouseId); } catch {}
+    agg.rememberWarehouse();
     let stopped = false;
     for (const o of toShip) {
       setResults(r => ({ ...r, [o.id]: { state: "booking" } }));
       try {
-        const res = await fetch("/api/admin/shipdaak", {
+        const res = await fetch(agg.api, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: "ship", orderId: o.id, warehouseId, courierId: courierId || undefined, weightKg: weight, length, breadth, height }),
         });
         const d = await res.json().catch(() => ({}));
-        if (d.code === "SHIPDAAK_LOW_BALANCE") {
+        if (/LOW_BALANCE$/.test(String(d.code ?? ""))) {
           // No point booking the rest: put this one back to Ready and stop.
           setResults(r => ({ ...r, [o.id]: { state: "waiting" } }));
-          setError("Shipdaak wallet balance is too low, so shipping stopped. Recharge Shipdaak, check its panel for the last order (it may be partly saved there), then click Ship again for the remaining orders.");
+          setError(`${agg.name} wallet balance is too low, so shipping stopped. Recharge ${agg.name}, check its panel for the last order (it may be partly saved there), then click Ship again for the remaining orders.`);
           stopped = true;
           break;
         }
@@ -290,10 +325,23 @@ export function BulkShipdaakModal({ orders, onClose, onDone }: {
   }
 
   async function printLabels() {
+    if (agg.provider === "shipway") {
+      // Shipway gives one label per order: list the links instead of opening many tabs.
+      const done = orders.filter(o => results[o.id]?.state === "done");
+      if (!done.length) return;
+      setLabelBusy(true); setError("");
+      const res = await fetch(agg.api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "labels", orderIds: done.map(o => o.id) }) });
+      const d = await res.json().catch(() => ({}));
+      setLabelBusy(false);
+      if (!res.ok) { setError(d.error || "Couldn't load the labels."); return; }
+      const byId = new Map<string, string | null>((d.labels ?? []).map((l: { orderId: string; labelUrl: string | null }) => [l.orderId, l.labelUrl]));
+      setLabelLinks(done.map(o => ({ order: o.externalOrderId.replace(/^#/, ""), url: byId.get(o.id) ?? null })));
+      return;
+    }
     const awbs = orders.map(o => results[o.id]).filter(r => r?.state === "done" && r.awb).map(r => r!.awb!);
     if (!awbs.length) return;
     setLabelBusy(true); setError("");
-    const res = await fetch("/api/admin/shipdaak", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "labels", awbs }) });
+    const res = await fetch(agg.api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "labels", awbs }) });
     const d = await res.json().catch(() => ({}));
     setLabelBusy(false);
     if (!res.ok || !d.labelUrl) { setError(d.error || "Couldn't create the labels. Print them one by one from each order."); return; }
@@ -309,7 +357,7 @@ export function BulkShipdaakModal({ orders, onClose, onDone }: {
       <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl max-h-[92vh] flex flex-col">
         <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
           <div>
-            <h2 className="font-bold text-gray-900">Ship {orders.length} orders via Shipdaak</h2>
+            <h2 className="font-bold text-gray-900">Ship {orders.length} orders via {agg.name}</h2>
             <p className="text-xs text-gray-400 mt-0.5">{toShip.length} ready to book{skipped.length ? ` · ${skipped.length} skipped` : ""}{booked.length ? ` · ${booked.length} shipped` : ""}{failed.length ? ` · ${failed.length} failed` : ""}</p>
           </div>
           <button onClick={onClose} disabled={running} className="p-1 hover:bg-gray-100 rounded-lg disabled:opacity-40" aria-label="Close"><X className="w-5 h-5 text-gray-500" /></button>
@@ -319,20 +367,21 @@ export function BulkShipdaakModal({ orders, onClose, onDone }: {
           <div className="py-12 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-gray-300" /></div>
         ) : (
           <form onSubmit={shipAll} className="p-6 space-y-4 overflow-y-auto">
+            <ProviderPicker agg={agg} disabled={running || finished} />
             {error && <div className="px-3 py-2.5 rounded-lg text-sm bg-red-50 text-red-600 border border-red-100">{error}</div>}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label htmlFor="bsd-wh" className="block text-xs font-semibold text-gray-500 mb-1.5">Pickup warehouse</label>
                 <select id="bsd-wh" value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} required disabled={running || finished} className={input}>
-                  {warehouses.length === 0 && <option value="">No warehouses in Shipdaak</option>}
+                  {warehouses.length === 0 && <option value="">No warehouses in {agg.name}</option>}
                   {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}{w.city ? ` · ${w.city}` : ""}{w.zip ? ` ${w.zip}` : ""}</option>)}
                 </select>
               </div>
               <div>
                 <label htmlFor="bsd-courier" className="block text-xs font-semibold text-gray-500 mb-1.5">Courier</label>
                 <select id="bsd-courier" value={courierId} onChange={(e) => setCourierId(e.target.value)} disabled={running || finished} className={input}>
-                  <option value="">Auto (Shipdaak autoship rules)</option>
+                  <option value="">Auto ({agg.name} courier rules)</option>
                   {couriers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </div>
@@ -366,6 +415,21 @@ export function BulkShipdaakModal({ orders, onClose, onDone }: {
                 );
               })}
             </ul>
+
+            {labelLinks && (
+              <div className="border border-gray-100 rounded-xl p-3">
+                <p className="text-xs font-semibold text-gray-500 mb-2">Shipway labels</p>
+                <ul className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[12.5px]">
+                  {labelLinks.map(l => (
+                    <li key={l.order}>
+                      {l.url
+                        ? <a href={l.url} target="_blank" rel="noopener noreferrer" className="text-blue-700 font-semibold hover:underline">#{l.order} label</a>
+                        : <span className="text-gray-400">#{l.order}: get it in Shipway</span>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             <div className="flex gap-3 pt-1">
               {!finished ? (

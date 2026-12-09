@@ -72,6 +72,7 @@ export default function OnboardingPage() {
   // Step 3 – Verification
   const [agreed,          setAgreed]         = useState(false);
   const [aadhaarNumber,   setAadhaarNumber]  = useState("");
+  const [dl, setDl] = useState<{ available: boolean; verifiedName: string | null; notice: string }>({ available: false, verifiedName: null, notice: "" });
 
 
   useEffect(() => {
@@ -96,6 +97,7 @@ export default function OnboardingPage() {
         if (d.gstNumber)       setBusiness((b) => ({ ...b, gstNumber: d.gstNumber }));
         if (d.aadhaarNumber)   setAadhaarNumber(d.aadhaarNumber);
         if (d.agreementAccepted) setAgreed(true);
+        setDl(x => ({ ...x, available: !!d.digilockerAvailable, verifiedName: d.kycMethod === "DIGILOCKER" ? d.kycVerifiedName ?? "" : null }));
 
         // Resume to furthest incomplete step
         if (d.onboardingDone) { setDone(true); return; }
@@ -106,6 +108,22 @@ export default function OnboardingPage() {
         else                                        setStep(1); // past welcome → personal
       })
       .catch(() => {});
+  }, []);
+
+  // Back from DigiLocker: say how it went, then clean the URL.
+  useEffect(() => {
+    const r = new URLSearchParams(window.location.search).get("digilocker");
+    if (!r) return;
+    const notice: Record<string, string> = {
+      ok: "",
+      cancelled: "DigiLocker verification was cancelled. You can try again or enter your Aadhaar number.",
+      expired: "The DigiLocker session expired. Please try again.",
+      duplicate: "This DigiLocker account is already linked to another AXQEN seller account. Contact support if this is you.",
+      failed: "DigiLocker couldn't confirm your identity just now. Try again, or enter your Aadhaar number.",
+      unavailable: "DigiLocker verification isn't available right now. Enter your Aadhaar number instead.",
+    };
+    setDl(x => ({ ...x, notice: notice[r] ?? "" }));
+    window.history.replaceState(null, "", window.location.pathname);
   }, []);
 
   const save = useCallback(async (data: Record<string, unknown>, stepName: string): Promise<boolean> => {
@@ -134,7 +152,7 @@ export default function OnboardingPage() {
       if (ok) setStep(3);
     } else if (step === 3) {
       if (!agreed) { setError("Please accept the agreement to continue."); return; }
-      if (!aadhaarNumber) { setError("Aadhaar number is required."); return; }
+      if (dl.verifiedName === null && !aadhaarNumber) { setError(dl.available ? "Verify with DigiLocker, or enter your Aadhaar number." : "Aadhaar number is required."); return; }
       const ok = await save({ aadhaarNumber }, "verification");
       if (ok) {
         await fetch("/api/seller/onboarding", {
@@ -461,11 +479,36 @@ export default function OnboardingPage() {
               </div>
             </div>
 
-            {/* Aadhaar */}
-            <Field label="Aadhaar Number" hint="Used to verify your identity. We keep only the last 4 digits, never the full number.">
-              <input value={aadhaarNumber} onChange={(e) => setAadhaarNumber(e.target.value)}
-                placeholder="XXXX XXXX XXXX" className={inputCls} style={inputStyle} />
-            </Field>
+            {/* Identity: DigiLocker (preferred) or Aadhaar number */}
+            {dl.notice && (
+              <div className="px-4 py-3 rounded-xl text-sm" style={{ background: "#FFF7ED", color: "#9A3412", border: "1px solid #FED7AA" }} role="status">{dl.notice}</div>
+            )}
+            {dl.verifiedName !== null ? (
+              <div className="flex items-start gap-3 px-4 py-3 rounded-xl" style={{ background: "#ECFDF5", border: "1px solid #A7F3D0" }}>
+                <CheckCircle2 className="w-5 h-5 flex-shrink-0 mt-0.5" style={{ color: "#047857" }} />
+                <div className="text-sm">
+                  <p className="font-semibold" style={{ color: "#065F46" }}>Identity verified with DigiLocker</p>
+                  <p style={{ color: "#374151" }}>{dl.verifiedName}{aadhaarNumber ? ` · Aadhaar ${aadhaarNumber}` : ""}</p>
+                </div>
+              </div>
+            ) : (
+              <>
+                {dl.available && (
+                  <div className="rounded-xl p-4" style={{ border: "1px solid rgba(0,72,223,0.15)", background: "rgba(0,72,223,0.03)" }}>
+                    <p className="text-sm font-semibold" style={{ color: "#0C1220" }}>Verify instantly with DigiLocker</p>
+                    <p className="text-xs mt-1" style={{ color: "#6B7280" }}>Sign in to DigiLocker and allow AXQEN to confirm your name and Aadhaar. We keep only your name and the last 4 Aadhaar digits.</p>
+                    <a href="/api/seller/kyc/digilocker/start?back=onboarding"
+                      className="inline-flex items-center gap-2 mt-3 px-4 py-2 rounded-xl text-sm font-semibold text-white" style={{ background: "#0048DF" }}>
+                      <ShieldCheck className="w-4 h-4" /> Verify with DigiLocker
+                    </a>
+                  </div>
+                )}
+                <Field label={dl.available ? "Or enter your Aadhaar number" : "Aadhaar Number"} hint="Used to verify your identity. We keep only the last 4 digits, never the full number.">
+                  <input value={aadhaarNumber} onChange={(e) => setAadhaarNumber(e.target.value)}
+                    placeholder="XXXX XXXX XXXX" className={inputCls} style={inputStyle} />
+                </Field>
+              </>
+            )}
 
           </div>
         )}

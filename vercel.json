@@ -33,6 +33,10 @@
       "schedule": "15 */2 * * *"
     },
     {
+      "path": "/api/cron/track-shipway",
+      "schedule": "45 */2 * * *"
+    },
+    {
       "path": "/api/cron/issue-invoices",
       "schedule": "40 * * * *"
     },

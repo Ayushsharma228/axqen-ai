@@ -16,6 +16,7 @@ interface Profile {
   brandName: string | null; gstNumber: string | null;
   bankHolder: string | null; bankAccount: string | null; bankIfsc: string | null; bankName: string | null;
   kycStatus: "NOT_SUBMITTED" | "SUBMITTED" | "APPROVED" | "REJECTED";
+  kycMethod?: string | null; kycVerifiedName?: string | null; digilockerAvailable?: boolean;
   planInfo: { plan: "DROPSHIPPING" | "MARKETPLACE" | null; tier: string | null; price: number | null; paymentConfirmed: boolean; accountStatus: "PENDING" | "ACTIVE" | "SUSPENDED"; memberSince: string };
   connections: { shopify: { name: string; url: string; problem: boolean } | null; amazon: boolean; meta: boolean };
 }
@@ -68,6 +69,23 @@ export default function ProfilePage() {
     if (t && TABS.some(x => x.id === t)) setTab(t);
   }, []);
   useEffect(() => { setMsg(null); }, [tab]);
+  // Back from DigiLocker: open Business and say how it went.
+  useEffect(() => {
+    const r = new URLSearchParams(window.location.search).get("digilocker");
+    if (!r) return;
+    const text: Record<string, [boolean, string]> = {
+      ok: [true, "Identity verified with DigiLocker. Our team will confirm your KYC shortly."],
+      cancelled: [false, "DigiLocker verification was cancelled."],
+      expired: [false, "The DigiLocker session expired. Please try again."],
+      duplicate: [false, "This DigiLocker account is already linked to another AXQEN seller account. Contact support if this is you."],
+      failed: [false, "DigiLocker couldn't confirm your identity just now. Please try again."],
+      unavailable: [false, "DigiLocker verification isn't available right now."],
+    };
+    setTab("business");
+    window.history.replaceState(null, "", window.location.pathname);
+    const t = text[r];
+    if (t) setTimeout(() => setMsg({ ok: t[0], text: t[1] }), 0);
+  }, []);
 
   async function save(type: string, payload: Record<string, string>, after?: () => void) {
     setSaving(true); setMsg(null);
@@ -158,8 +176,12 @@ export default function ProfilePage() {
                 <div className="text-[12.5px]">
                   <p className="font-bold" style={{ color: kyc.color }}>Verification: {kyc.label}</p>
                   <p className="text-[#374151] mt-0.5">{kyc.note}</p>
+                  {data.kycMethod === "DIGILOCKER" && <p className="text-[#047857] font-semibold mt-1">Identity verified with DigiLocker{data.kycVerifiedName ? ` as ${data.kycVerifiedName}` : ""}</p>}
                 </div>
-                {(data.kycStatus === "REJECTED" || data.kycStatus === "NOT_SUBMITTED") && (
+                {(data.kycStatus === "REJECTED" || data.kycStatus === "NOT_SUBMITTED") && data.digilockerAvailable && data.kycMethod !== "DIGILOCKER" && (
+                  <a href="/api/seller/kyc/digilocker/start?back=profile" className="ml-auto text-[12px] font-bold text-[#1D5CFF] whitespace-nowrap self-center">Verify with DigiLocker</a>
+                )}
+                {(data.kycStatus === "REJECTED" || data.kycStatus === "NOT_SUBMITTED") && !(data.digilockerAvailable && data.kycMethod !== "DIGILOCKER") && (
                   <a href={`${WA_LINK}?text=${encodeURIComponent("Hi AXQEN team, I want to complete my business verification.")}`} target="_blank" rel="noopener noreferrer"
                     className="ml-auto text-[12px] font-bold text-[#047857] whitespace-nowrap self-center">WhatsApp us</a>
                 )}

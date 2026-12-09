@@ -3,6 +3,7 @@ import { Prisma, OrderStatus } from "@prisma/client";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { SHIPDAAK_COURIER_PREFIX } from "@/lib/shipdaak";
+import { SHIPWAY_COURIER_PREFIX } from "@/lib/shipway";
 import { loadCourierScans, shipmentStage, type ShipmentStage } from "@/lib/courier-scans";
 
 // Seller Shipments list: detailed stage from courier scans, delay flags, courier performance.
@@ -68,7 +69,7 @@ export async function GET(req: NextRequest) {
   const now = Date.now();
   const prettyCourier = (o: typeof orders[number]) => {
     const c = o.courier ?? o.supplierCourier ?? "";
-    return (c.startsWith(SHIPDAAK_COURIER_PREFIX) ? c.slice(SHIPDAAK_COURIER_PREFIX.length) : c) || "—";
+    return (c.startsWith(SHIPDAAK_COURIER_PREFIX) ? c.slice(SHIPDAAK_COURIER_PREFIX.length) : c.startsWith(SHIPWAY_COURIER_PREFIX) ? c.slice(SHIPWAY_COURIER_PREFIX.length) : c) || "—";
   };
 
   const enriched = orders.map(o => {

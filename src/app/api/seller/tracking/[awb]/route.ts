@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { SHIPDAAK_COURIER_PREFIX, shipdaakConfigured, trackShipment } from "@/lib/shipdaak";
+import { SHIPWAY_COURIER_PREFIX, shipwayConfigured, trackShipment as trackShipway } from "@/lib/shipway";
 import { loadCourierScans, recordCourierScans, scansFromShipdaak } from "@/lib/courier-scans";
 
 type Event = { status: string; message: string; location: string; time: string };
@@ -29,22 +30,24 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ awb:
   if (!order) return NextResponse.json({ error: "Shipment not found" }, { status: 404 });
 
   const isShipdaak = order.courier?.startsWith(SHIPDAAK_COURIER_PREFIX) ?? false;
-  let courier = isShipdaak ? order.courier!.slice(SHIPDAAK_COURIER_PREFIX.length) : order.courier;
+  const isShipway = order.courier?.startsWith(SHIPWAY_COURIER_PREFIX) ?? false;
+  let courier = isShipdaak ? order.courier!.slice(SHIPDAAK_COURIER_PREFIX.length) : isShipway ? order.courier!.slice(SHIPWAY_COURIER_PREFIX.length) : order.courier;
   let liveStatus: string | null = null;
   let edd: string | null = null;
   let deliveredDate: string | null = null;
   let events: Event[] = [];
   let liveError: string | null = null;
 
-  if (isShipdaak && shipdaakConfigured()) {
+  const liveOn = (isShipdaak && shipdaakConfigured()) || (isShipway && shipwayConfigured());
+  if (liveOn) {
     try {
-      const t = await trackShipment(order.awbNumber ?? awb);
+      const t = await (isShipway ? trackShipway : trackShipment)(order.awbNumber ?? awb);
       if (t) {
         liveStatus = t.status ?? null;
         courier = t.courierName || courier;
         edd = (t as { edd?: string | null }).edd ?? null;
         deliveredDate = t.deliveredDate ?? null;
-        recordCourierScans(order.id, scansFromShipdaak(t), "shipdaak").catch(() => 0);
+        recordCourierScans(order.id, scansFromShipdaak(t), isShipway ? "shipway" : "shipdaak").catch(() => 0);
         events = (t.history ?? []).map((h) => ({
           status:   prettify(h.message || h.statusCode),
           message:  h.message && h.message !== h.statusCode ? h.message : "",
@@ -96,7 +99,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ awb:
     ndr: order.ndrStatus ? { status: order.ndrStatus, reason: order.ndrReason } : null,
     externalTrackingUrl: order.trackingUrl,
     events,
-    live: isShipdaak && !liveError && events.length > 0,
+    live: liveOn && !liveError && events.length > 0,
     liveError,
   });
 }

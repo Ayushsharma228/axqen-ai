@@ -180,6 +180,12 @@ model User {
   aadhaarNumber        String?
   aadhaarDocUrl        String?
   kycStatus            KycStatus     @default(NOT_SUBMITTED)
+  // DigiLocker identity check (OAuth consent by the seller). Only the name DigiLocker returns, the masked
+  // Aadhaar (last 4) and the DigiLocker account id are kept; no documents or XML are stored.
+  kycMethod            String?       // "DIGILOCKER" when verified through DigiLocker
+  kycVerifiedName      String?
+  kycVerifiedAt        DateTime?
+  digilockerId         String?
 
   // Agreement
   agreementAccepted    Boolean       @default(false)

@@ -12,6 +12,7 @@ interface Seller {
   onboardingDone: boolean; accountStatus: string; createdAt: string; businessAddress: string | null; pincode: string | null;
   bankName: string | null; bankHolder: string | null; bankIfsc: string | null;
   plan: string | null; planTier: string | null; paymentConfirmed: boolean;
+  kycMethod?: string | null; kycVerifiedName?: string | null; kycVerifiedAt?: string | null; kycNameMatches?: boolean | null;
 }
 
 const TABS: { key: Status; label: string }[] = [
@@ -112,12 +113,19 @@ export default function KycApprovalsPage() {
                     {s.aadhaarNumber ? (
                       <p className="text-[14px] font-mono text-[#0C1220] mt-1">{maskAadhaar(s.aadhaarNumber)}</p>
                     ) : <p className="text-[12.5px] text-[#B45309] mt-1">Not provided</p>}
+                    {s.kycMethod === "DIGILOCKER" && (
+                      <div className="mt-2 rounded-md bg-[#ECFDF5] border border-[#A7F3D0] px-2.5 py-2 text-[12px]">
+                        <p className="font-bold text-[#047857]">Verified with DigiLocker{s.kycVerifiedAt ? ` · ${fmt(s.kycVerifiedAt)}` : ""}</p>
+                        <p className="text-[#0C1220]">Name on DigiLocker: <span className="font-semibold">{s.kycVerifiedName ?? "—"}</span></p>
+                        {s.kycNameMatches === false && <p className="text-[#B45309] mt-0.5">Doesn&apos;t match the account or bank holder name. Check before approving.</p>}
+                      </div>
+                    )}
                     {s.aadhaarDocUrl ? (
                       <div className="flex items-center gap-3 mt-2 text-[12px]">
                         <button onClick={() => setPreview(p => ({ ...p, [s.id]: !p[s.id] }))} className="font-semibold text-[#4361EE] inline-flex items-center gap-1"><FileText className="w-3.5 h-3.5" /> {preview[s.id] ? "Hide document" : "View document"}</button>
                         <a href={s.aadhaarDocUrl} target="_blank" rel="noreferrer" className="text-[#6B7280] inline-flex items-center gap-1 hover:text-[#4361EE]">Open <ExternalLink className="w-3 h-3" /></a>
                       </div>
-                    ) : <p className="text-[12px] text-[#B45309] mt-2">No document uploaded</p>}
+                    ) : s.kycMethod !== "DIGILOCKER" && <p className="text-[12px] text-[#B45309] mt-2">No document uploaded</p>}
                   </div>
                   <div className="rounded-lg bg-[#FAFBFF] border border-[#EEF1F8] p-3">
                     <p className="text-[11px] font-bold uppercase tracking-wide text-[#9CA3AF] flex items-center gap-1.5"><Landmark className="w-3.5 h-3.5" /> Bank</p>

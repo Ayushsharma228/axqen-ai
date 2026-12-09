@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { digilockerConfigured } from "@/lib/digilocker";
 import bcrypt from "bcryptjs";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -21,6 +22,7 @@ export async function GET(req: NextRequest) {
         bankHolder: true, bankAccount: true, bankIfsc: true, bankName: true,
         metaAdAccountId: true, metaTokenExpiresAt: true,
         plan: true, planTier: true, paymentConfirmed: true, accountStatus: true, kycStatus: true, createdAt: true,
+        kycMethod: true, kycVerifiedName: true,
         shopifyStore: { select: { storeUrl: true, storeName: true, lastSyncError: true } },
       },
     }),
@@ -34,6 +36,7 @@ export async function GET(req: NextRequest) {
   // Existing fields kept as they were; new ones added alongside.
   return NextResponse.json({
     ...user,
+    digilockerAvailable: digilockerConfigured(),
     planInfo: { plan: user.plan, tier: user.planTier, price, paymentConfirmed: user.paymentConfirmed, accountStatus: user.accountStatus, memberSince: user.createdAt },
     connections: {
       shopify: user.shopifyStore ? { name: user.shopifyStore.storeName, url: user.shopifyStore.storeUrl, problem: !!user.shopifyStore.lastSyncError } : null,

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { emailOnboardingComplete } from "@/lib/email";
 import { dispatchEvent } from "@/lib/automation/engine";
 import { ensureSellerActivation, updateActivation } from "@/lib/activation/engine";
+import { digilockerConfigured } from "@/lib/digilocker";
 
 export async function GET(req: NextRequest) {
   const session = await getRouteSession(req);
@@ -19,10 +20,11 @@ export async function GET(req: NextRequest) {
       bankAccount: true, bankIfsc: true, aadhaarNumber: true,
       agreementAccepted: true, kycStatus: true, onboardingDone: true,
       plan: true, planTier: true, paymentConfirmed: true, phoneVerified: true,
+      kycMethod: true, kycVerifiedName: true,
     },
   });
 
-  return NextResponse.json(user);
+  return NextResponse.json({ ...user, digilockerAvailable: digilockerConfigured() });
 }
 
 export async function PATCH(req: NextRequest) {
@@ -73,6 +75,16 @@ export async function PATCH(req: NextRequest) {
 
   // ── Verification (Agreement + Aadhaar) ────────────────────────────────────
   if (step === "verification") {
+    // Verified with DigiLocker already: identity is done, only the agreement is recorded here.
+    const me = await prisma.user.findUnique({ where: { id: session.user.id }, select: { kycMethod: true, kycStatus: true } });
+    if (me?.kycMethod === "DIGILOCKER") {
+      await prisma.user.update({
+        where: { id: session.user.id },
+        data: { agreementAccepted: true, agreementAcceptedAt: new Date(), ...(me.kycStatus === "APPROVED" ? {} : { kycStatus: "SUBMITTED" as const }) },
+      });
+      triggerActivationUpdate();
+      return NextResponse.json({ ok: true });
+    }
     // Only the last 4 digits are kept (privacy policy section 4); the full number is never stored.
     const aadhaarDigits = String(body.aadhaarNumber ?? "").replace(/\D/g, "");
     if (aadhaarDigits.length !== 12)

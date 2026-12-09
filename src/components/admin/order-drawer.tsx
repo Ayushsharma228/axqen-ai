@@ -87,9 +87,9 @@ export function OrderDrawer({ orderId, onClose, onShip, onAwb, onLabel, onStatus
           <div className="p-5 space-y-4">
             {/* Actions */}
             <div className="flex items-center gap-2 flex-wrap">
-              {open && !d.awbNumber && <button onClick={onShip} className={`${btn} bg-[#4361EE] text-white`}><Truck className="w-3.5 h-3.5" /> Ship with Shipdaak</button>}
+              {open && !d.awbNumber && <button onClick={onShip} className={`${btn} bg-[#4361EE] text-white`}><Truck className="w-3.5 h-3.5" /> Ship order</button>}
               {open && !d.awbNumber && <button onClick={onAwb} className={`${btn} bg-white border border-[#E8EDF6] text-[#374151]`}><Pencil className="w-3.5 h-3.5" /> Enter AWB</button>}
-              {d.awbNumber && d.courier?.startsWith("Shipdaak · ") && <button onClick={onLabel} className={`${btn} bg-white border border-[#E8EDF6] text-[#374151]`}><Printer className="w-3.5 h-3.5" /> Label</button>}
+              {d.awbNumber && (d.courier?.startsWith("Shipdaak · ") || d.courier?.startsWith("Shipway · ")) && <button onClick={onLabel} className={`${btn} bg-white border border-[#E8EDF6] text-[#374151]`}><Printer className="w-3.5 h-3.5" /> Label</button>}
               {d.status === "NEW" && <button onClick={() => setStatus("PROCESSING")} disabled={busy} className={`${btn} bg-[#DCFCE7] text-[#047857]`}><CheckCircle2 className="w-3.5 h-3.5" /> Confirm</button>}
               {open && <button onClick={() => setStatus("CANCELLED")} disabled={busy} className={`${btn} bg-[#FEF2F2] text-[#B91C1C]`}><XCircle className="w-3.5 h-3.5" /> Cancel order</button>}
               <label className="ml-auto flex items-center gap-1.5 text-[12px] text-[#6B7280]">
@@ -142,7 +142,7 @@ export function OrderDrawer({ orderId, onClose, onShip, onAwb, onLabel, onStatus
             {/* Shipping */}
             <section className="bg-white rounded-xl border border-[#E8EDF6] p-4 space-y-1.5 text-[12.5px]">
               <p className="text-[11px] font-bold uppercase tracking-wide text-[#9CA3AF] mb-1">Shipping</p>
-              <p className="text-[#374151]">{d.courier?.replace("Shipdaak · ", "") ?? "No courier yet"}{d.awbNumber && <> · <span className="font-mono">{d.awbNumber}</span></>}
+              <p className="text-[#374151]">{d.courier?.replace(/^(Shipdaak|Shipway) · /, "") ?? "No courier yet"}{d.awbNumber && <> · <span className="font-mono">{d.awbNumber}</span></>}
                 {d.trackingUrl && <a href={d.trackingUrl} target="_blank" rel="noreferrer" className="ml-2 text-[#4361EE] inline-flex items-center gap-0.5">Track <ExternalLink className="w-3 h-3" /></a>}
               </p>
               {d.ndrStatus && (

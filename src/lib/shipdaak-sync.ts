@@ -1,7 +1,8 @@
 // One Shipdaak shipment → poll tracking, save every scan, move status forward, raise NDR,
 // notify the seller. Shared by the track-shipdaak cron and the seller's Refresh button.
 import { prisma } from "@/lib/prisma";
-import { mapShipdaakStatus, trackShipment, SHIPDAAK_COURIER_PREFIX, shipdaakConfigured } from "@/lib/shipdaak";
+import { mapShipdaakStatus, trackShipment, SHIPDAAK_COURIER_PREFIX, shipdaakConfigured, type ShipdaakTracking } from "@/lib/shipdaak";
+import { SHIPWAY_COURIER_PREFIX, shipwayConfigured, trackShipment as trackShipway } from "@/lib/shipway";
 import { recordCourierScans, scansFromShipdaak } from "@/lib/courier-scans";
 import { failedAgainAfterAction } from "@/lib/ndr";
 import { reportError } from "@/lib/errors";
@@ -37,21 +38,26 @@ export interface ShipdaakSyncOrder {
   ndrStatus: string | null; ndrAttempts: number | null; ndrCreatedAt: Date | null; ndrActionTaken: string | null;
 }
 
-/** Returns true when the order's status/NDR changed. Throws if Shipdaak tracking fails. */
-export async function syncShipdaakOrder(o: ShipdaakSyncOrder): Promise<boolean> {
+/** A shipping aggregator whose shipments AXQEN polls (Shipdaak, Shipway). Both use the same status mapper. */
+export interface TrackProvider { name: string; prefix: string; source: string; track: (awb: string) => Promise<ShipdaakTracking | null> }
+export const SHIPDAAK_PROVIDER: TrackProvider = { name: "Shipdaak", prefix: SHIPDAAK_COURIER_PREFIX, source: "shipdaak", track: trackShipment };
+export const SHIPWAY_PROVIDER: TrackProvider = { name: "Shipway", prefix: SHIPWAY_COURIER_PREFIX, source: "shipway", track: trackShipway };
+
+/** Returns true when the order's status/NDR changed. Throws if tracking fails. */
+export async function syncShipdaakOrder(o: ShipdaakSyncOrder, p: TrackProvider = SHIPDAAK_PROVIDER): Promise<boolean> {
   const awb = o.awbNumber as string;
-  const t = await trackShipment(awb);
+  const t = await p.track(awb);
   if (!t) return false;
 
-  await recordCourierScans(o.id, scansFromShipdaak(t), "shipdaak").catch(() => 0);
+  await recordCourierScans(o.id, scansFromShipdaak(t), p.source).catch(() => 0);
 
   const { status, ndr } = mapShipdaakStatus(t);
   const latest = t.history?.[0];
   const data: Record<string, unknown> = {};
 
   // AWB entered by hand (booked in the Shipdaak panel): Shipdaak knows it, so mark it as a Shipdaak shipment from now on.
-  if (o.courier !== undefined && !(o.courier ?? "").startsWith(SHIPDAAK_COURIER_PREFIX)) {
-    data.courier = `${SHIPDAAK_COURIER_PREFIX}${(o.courier || t.courierName || "Courier").trim()}`;
+  if (o.courier !== undefined && !(o.courier ?? "").startsWith(p.prefix)) {
+    data.courier = `${p.prefix}${(o.courier || t.courierName || "Courier").trim()}`;
   }
 
   if (status && status !== o.status && (status === "RTO" || (RANK[status] ?? -1) > (RANK[o.status] ?? -1))) data.status = status;
@@ -92,8 +98,8 @@ export async function syncShipdaakOrder(o: ShipdaakSyncOrder): Promise<boolean> 
       actorId:   o.supplierId ?? o.sellerId,
       actorRole: "SYSTEM",
       event:     latest?.statusCode || String(data.status ?? "NDR"),
-      details:   `Shipdaak: ${t.status}${latest?.location ? ` (${latest.location})` : ""}${ndr ? " · delivery exception" : ""}`,
-      metadata:  { awb, shipdaakStatus: t.status, rtoStatus: t.rtoStatus ?? null, latest: latest ?? null },
+      details:   `${p.name}: ${t.status}${latest?.location ? ` (${latest.location})` : ""}${ndr ? " · delivery exception" : ""}`,
+      metadata:  { awb, provider: p.source, shipdaakStatus: t.status, rtoStatus: t.rtoStatus ?? null, latest: latest ?? null },
     },
   });
 
@@ -123,7 +129,8 @@ export async function runShipdaakTracking(opts: { sellerId?: string; limit?: num
     select: SHIPDAAK_SYNC_SELECT, orderBy: { updatedAt: "asc" }, take: limit,
   });
   const manual = booked.length < limit ? await prisma.order.findMany({
-    where: { ...base, OR: [{ courier: null }, { NOT: { courier: { startsWith: SHIPDAAK_COURIER_PREFIX } } }], status: { in: ["PROCESSING", "SHIPPED", "IN_TRANSIT"] } },
+    // Shipway bookings are tracked by the Shipway run, never here.
+    where: { ...base, OR: [{ courier: null }, { AND: [{ NOT: { courier: { startsWith: SHIPDAAK_COURIER_PREFIX } } }, { NOT: { courier: { startsWith: SHIPWAY_COURIER_PREFIX } } }] }], status: { in: ["PROCESSING", "SHIPPED", "IN_TRANSIT"] } },
     select: SHIPDAAK_SYNC_SELECT, orderBy: { updatedAt: "asc" }, take: limit - booked.length,
   }) : [];
 
@@ -153,4 +160,32 @@ export async function runShipdaakTracking(opts: { sellerId?: string; limit?: num
 export async function lastShipdaakRun(): Promise<Record<string, unknown> | null> {
   const r = await prisma.platformConfig.findUnique({ where: { key: LAST_RUN_KEY } });
   try { return r ? JSON.parse(r.value) : null; } catch { return null; }
+}
+
+// ── Shipway tracking run (cron, seller Refresh) ──────────────────────────────
+const SHIPWAY_LAST_RUN_KEY = "TRACK_SHIPWAY_LAST_RUN";
+
+/** Poll Shipway for shipments booked through it from AXQEN ("Shipway · …"). */
+export async function runShipwayTracking(opts: { sellerId?: string; limit?: number; record?: boolean } = {}) {
+  if (!shipwayConfigured()) return { configured: false, checked: 0, updated: 0, errors: [] as string[] };
+  const orders = await prisma.order.findMany({
+    where: { awbNumber: { not: null }, courier: { startsWith: SHIPWAY_COURIER_PREFIX }, ...(opts.sellerId ? { sellerId: opts.sellerId } : {}), ...trackableWhere() },
+    select: SHIPDAAK_SYNC_SELECT, orderBy: { updatedAt: "asc" }, take: opts.limit ?? 250,
+  });
+  let updated = 0;
+  const errors: string[] = [];
+  for (const o of orders) {
+    try { if (await syncShipdaakOrder({ ...o, courier: undefined }, SHIPWAY_PROVIDER)) updated++; }
+    catch (err) { errors.push(`${o.awbNumber}: ${err instanceof Error ? err.message : "track failed"}`); }
+  }
+  if (errors.length) await reportError("Shipway tracking", new Error(`${errors.length} shipment(s) failed to track, e.g. ${errors[0]}`));
+  const result = { configured: true, checked: orders.length, updated, errors: errors.slice(0, 20) };
+  if (opts.record) {
+    const value = JSON.stringify({ at: new Date().toISOString(), ...result });
+    await prisma.platformConfig.upsert({
+      where: { key: SHIPWAY_LAST_RUN_KEY }, update: { value },
+      create: { key: SHIPWAY_LAST_RUN_KEY, value, label: "Last Shipway tracking run" },
+    }).catch(() => {});
+  }
+  return result;
 }

@@ -331,7 +331,8 @@ export default function AdminOrdersPage() {
   }
 
   async function printLabel(orderId: string) {
-    const res = await fetch("/api/admin/shipdaak", {
+    const viaShipway = orders.find(o => o.id === orderId)?.courier?.startsWith("Shipway · ");
+    const res = await fetch(viaShipway ? "/api/admin/shipway" : "/api/admin/shipdaak", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "label", orderId }),
     });
     const d = await res.json();
@@ -533,7 +534,7 @@ export default function AdminOrdersPage() {
                           {open && !order.awbNumber && (
                             <button onClick={() => setEnterAwbOrder(order)} title="Enter AWB" aria-label="Enter AWB" className="p-1.5 rounded-lg text-[#6B7280] hover:bg-[#F3F6FF] hover:text-[#4361EE]"><Pencil className="w-3.5 h-3.5" /></button>
                           )}
-                          {order.awbNumber && order.courier?.startsWith("Shipdaak · ") && (
+                          {order.awbNumber && (order.courier?.startsWith("Shipdaak · ") || order.courier?.startsWith("Shipway · ")) && (
                             <button onClick={() => printLabel(order.id)} title="Print label" aria-label="Print label" className="p-1.5 rounded-lg text-[#6B7280] hover:bg-[#F3F6FF] hover:text-[#4361EE]"><Printer className="w-3.5 h-3.5" /></button>
                           )}
                           <ChevronRight className="w-4 h-4 text-[#C4C9D4]" />

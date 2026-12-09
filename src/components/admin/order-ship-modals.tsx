@@ -216,7 +216,7 @@ export function ShipdaakModal({ order, onClose, onShipped }: {
             <div>
               <label htmlFor="sd-courier" className="block text-xs font-semibold text-gray-500 mb-1.5">Courier</label>
               <select id="sd-courier" value={courierId} onChange={(e) => setCourierId(e.target.value)} className={input}>
-                <option value="">Auto ({agg.name} courier rules)</option>
+                <option value="">{agg.provider === "shipway" ? "Auto (Shipway recommended courier)" : "Auto (Shipdaak autoship rules)"}</option>
                 {couriers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
@@ -381,7 +381,7 @@ export function BulkShipdaakModal({ orders, onClose, onDone }: {
               <div>
                 <label htmlFor="bsd-courier" className="block text-xs font-semibold text-gray-500 mb-1.5">Courier</label>
                 <select id="bsd-courier" value={courierId} onChange={(e) => setCourierId(e.target.value)} disabled={running || finished} className={input}>
-                  <option value="">Auto ({agg.name} courier rules)</option>
+                  <option value="">{agg.provider === "shipway" ? "Auto (Shipway recommended courier)" : "Auto (Shipdaak autoship rules)"}</option>
                   {couriers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </div>

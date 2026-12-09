@@ -1,9 +1,8 @@
-import { normalizeShipdaakTracking, type ShipdaakTracking } from "@/lib/shipdaak";
+import type { ShipdaakTracking } from "@/lib/shipdaak";
 
-// Shipway API (one AXQEN platform account). Reference: apidocs.shipway.com
-// Credentials: SHIPWAY_USERNAME (the login email) and SHIPWAY_LICENSE_KEY (Settings → API in Shipway),
-// sent as HTTP Basic auth. Endpoint paths and field names match Shipway's published API as used by
-// working open-source clients; replies are read leniently and the raw reply is kept on the order timeline.
+// Shipway API (one AXQEN platform account). Reference: apidocs.shipway.com (Postman collection TW74hQ7r).
+// Credentials: SHIPWAY_USERNAME (registered email) and SHIPWAY_LICENSE_KEY (Shipway > Profile > Manage Profile),
+// sent as HTTP Basic auth.
 const API = "https://app.shipway.com/api";
 
 export const SHIPWAY_COURIER_PREFIX = "Shipway · ";
@@ -110,11 +109,14 @@ export type ShipwayShipmentInput = {
   items: { name: string; quantity: number; price: number; sku?: string | null }[];
 };
 
-export type ShipwayShipment = { awb: string; carrierName: string; labelUrl: string | null; raw: unknown };
+export type ShipwayShipment = { awb: string; carrierId: string; carrierName: string; labelUrl: string | null };
 
 const ist = (d: Date) => new Date(d.getTime() + 5.5 * 3600000).toISOString().slice(0, 19).replace("T", " ");
 
-/** Pushes the order to Shipway with a courier and asks for the AWB and label in the same call. */
+/**
+ * "Push order with label generation": the order is added and an AWB assigned in one call. No carrier_id →
+ * Shipway's recommended carrier. Reply: { success, message, awb_response: { success, message, AWB, carrier_id, shipping_url } }.
+ */
 export async function createShipment(i: ShipwayShipmentInput): Promise<ShipwayShipment> {
   const [first, ...rest] = i.consignee.name.trim().split(/\s+/);
   const addr = {
@@ -134,7 +136,7 @@ export async function createShipment(i: ShipwayShipmentInput): Promise<ShipwaySh
     method: "POST",
     body: {
       order_id:            i.orderNo,
-      ...(i.carrierId ? { carrier_id: i.carrierId } : {}),
+      ...(i.carrierId && Number(i.carrierId) > 0 ? { carrier_id: Number(i.carrierId) } : {}),
       warehouse_id:        i.warehouseId,
       return_warehouse_id: i.warehouseId,
       products: i.items.map((it, n) => ({
@@ -155,25 +157,29 @@ export async function createShipment(i: ShipwayShipmentInput): Promise<ShipwaySh
       email:         i.email || "",
       ...prefixed("billing"),
       ...prefixed("shipping"),
-      order_weight:  String(Math.max(0.05, Math.round(i.weightKg * 1000) / 1000)), // kg
-      box_length:    String(i.length),  // cm
-      box_breadth:   String(i.breadth),
-      box_height:    String(i.height),
+      order_weight:  String(Math.max(1, Math.round(i.weightKg * 1000))), // grams
+      box_length:    String(Math.round(i.length)),  // cm
+      box_breadth:   String(Math.round(i.breadth)),
+      box_height:    String(Math.round(i.height)),
       order_date:    ist(i.orderDate),
-      generate_label: "1",
     },
   });
 
-  const awb = deepPick(d, ["awb_number", "awb", "awbno", "awb_no", "tracking_number"]);
-  if (!awb) {
-    const why = errorText(d);
-    throw new Error(`${why ? `${why}. ` : ""}The order may now be in your Shipway panel without a courier. Assign it there, or try another courier.`);
+  const ar = isObj(d) && isObj(d.awb_response) ? (d.awb_response as Loose) : {};
+  const awb = pick(ar, "AWB", "awb", "awb_number") || deepPick(d, ["AWB", "awb_number", "awb"]);
+  if (!awb || ar.success === false) {
+    const why = pick(ar, "message") || errorText(d);
+    throw new Error(`${why ? `${why}. ` : ""}The order is now in your Shipway panel without a courier. Assign it there, or try another courier.`);
   }
+  const carrierId = pick(ar, "carrier_id") || (i.carrierId ?? "");
+  // The reply carries only the carrier id: look its name up in the account's carrier list.
+  let carrierName = "";
+  if (carrierId) carrierName = (await getCarriers().catch(() => [])).find(c => c.id === carrierId)?.name ?? "";
   return {
     awb,
-    carrierName: deepPick(d, ["carrier_name", "courier_name", "carrier_title", "carrier"]) || "Courier",
-    labelUrl:    deepPick(d, ["label_url", "shipping_label", "label", "labelurl"]) || null,
-    raw:         d,
+    carrierId,
+    carrierName: carrierName || "Courier",
+    labelUrl:    pick(ar, "shipping_url") || deepPick(d, ["shipping_url", "label_url"]) || null,
   };
 }
 
@@ -182,12 +188,13 @@ export async function cancelShipment(awb: string) {
 }
 
 // ── Tracking ──────────────────────────────────────────────────────────────────
-// Shipway shipment status codes → words the shared status mapper understands.
+// Shipway shipment status codes (from its docs) → words the shared status mapper understands.
+// Pickup-side codes (SCH booked, PKF/RPF pickup failed, PCAN pickup cancelled) don't move the order.
 const CODE_WORDS: Record<string, string> = {
-  DEL: "Delivered", INT: "In Transit", OOD: "Out for delivery", UND: "Undelivered", NDR: "Undelivered",
-  RTO: "RTO initiated", RTD: "RTO delivered", RTOINT: "RTO in transit", RTODEL: "RTO delivered",
-  CAN: "Cancelled", PCAN: "Cancelled", PKP: "Picked up", SHP: "Shipped", SCH: "Pickup scheduled",
-  ONH: "On hold", NFI: "Pickup pending", LOST: "Lost", DMG: "Damaged",
+  DEL: "Delivered", INT: "In Transit", OOD: "Out for delivery", OFD: "Out for delivery", UND: "Undelivered",
+  RTO: "RTO initiated", RTD: "RTO delivered",
+  CAN: "Cancelled", SCH: "Shipment booked", ONH: "On hold", NFI: "Status pending", NFIDS: "Status pending",
+  PKF: "Pickup not done", RPF: "Pickup not done", PCAN: "Pickup not done", PKP: "Picked up",
 };
 export const shipwayStatusText = (code: string) => CODE_WORDS[code.toUpperCase()] ?? code;
 
@@ -196,30 +203,40 @@ export async function trackShipmentRaw(awb: string) {
   return call(`tracking?awb_numbers=${encodeURIComponent(awb)}&tracking_history=1`);
 }
 
+/**
+ * Reply: [{ awb, tracking_details: { shipment_status, shipment_details: [{ courier_name, current_status, delivered_date, ... }],
+ * track_url, tracking_history: [{ status, location, timestamp, remarks }] } }] or [{ awb, error: "AWB not found" }].
+ */
 export async function trackShipment(awb: string): Promise<ShipdaakTracking | null> {
   const raw = await trackShipmentRaw(awb);
-  const list = Array.isArray(raw) ? raw : listOf(raw).length ? listOf(raw) : [raw];
-  const ship = (list.find(x => isObj(x) && deepPick(x, ["awb", "awb_number", "awbno"]) === awb) ?? list[0]) as unknown;
-  if (!isObj(ship)) return null;
+  const list = (Array.isArray(raw) ? raw : [raw]).filter(isObj);
+  const ship = list.find(x => String(x.awb ?? "") === awb) ?? list[0];
+  if (!ship) return null;
+  if (typeof ship.error === "string" && ship.error) throw new Error(ship.error);
 
-  const details = isObj(ship.tracking_details) ? (ship.tracking_details as Loose) : ship;
+  const details = isObj(ship.tracking_details) ? (ship.tracking_details as Loose) : {};
   const shipDetail = Array.isArray(details.shipment_details) && isObj(details.shipment_details[0]) ? (details.shipment_details[0] as Loose) : {};
-  const code = pick(details, "shipment_status", "current_status_code") || pick(ship, "shipment_status", "current_status_code");
-  const text = pick(shipDetail, "current_status") || pick(details, "current_status", "status") || (code ? shipwayStatusText(code) : "");
+  const code = pick(details, "shipment_status").toUpperCase();
+  const text = pick(shipDetail, "current_status") || pick(details, "description");
+  // A known code is authoritative; the courier's free text is used only for codes not in the list.
+  const status = CODE_WORDS[code] ?? (text || code);
+  if (!status) return null;
 
-  const t = normalizeShipdaakTracking({ ...details, ...(Array.isArray(ship.tracking_history) ? { tracking_history: ship.tracking_history } : {}) }, awb);
-  if (!t && !text) return null;
-  const words = code ? shipwayStatusText(code) : "";
+  const history = (Array.isArray(details.tracking_history) ? details.tracking_history : []).filter(isObj).map(h => ({
+    statusCode: pick(h, "status"),
+    location:   pick(h, "location"),
+    eventTime:  pick(h, "timestamp", "date", "time"),
+    message:    pick(h, "remarks", "status"),
+  })).filter(h => h.eventTime);
+  history.sort((a, b) => new Date(b.eventTime).getTime() - new Date(a.eventTime).getTime());
+
   return {
     awbNumber:     awb,
-    // Prefer the code's meaning (stable) and keep the courier's own words alongside it.
-    status:        words && words !== code ? (text && text.toLowerCase() !== words.toLowerCase() ? `${words} · ${text}` : words) : (text || t?.status || ""),
-    courierName:   pick(shipDetail, "courier_name", "carrier_name") || deepPick(ship, ["courier_name", "carrier_name"]) || t?.courierName,
-    deliveredDate: pick(shipDetail, "delivered_date") || t?.deliveredDate || null,
-    rtoStatus:     t?.rtoStatus,
-    rtoAwb:        t?.rtoAwb,
-    rtoInitiateDate: t?.rtoInitiateDate ?? null,
-    history:       t?.history ?? [],
+    status,
+    courierName:   pick(shipDetail, "courier_name") || undefined,
+    deliveredDate: pick(shipDetail, "delivered_date") || null,
+    rtoInitiateDate: null,
+    history,
   };
 }
 

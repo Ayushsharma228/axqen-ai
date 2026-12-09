@@ -19,11 +19,10 @@ export function digilockerConfigured() {
   return Boolean(clientId() && clientSecret());
 }
 
+// Must match the Call Back URL registered on the DigiLocker auth partner character for character,
+// so it is fixed rather than built from NEXTAUTH_URL (which may lack "www" or be a vercel.app host).
 export function redirectUri() {
-  const explicit = process.env.DIGILOCKER_REDIRECT_URI?.trim();
-  if (explicit) return explicit;
-  const base = (process.env.NEXTAUTH_URL?.trim() || "https://www.axqen.app").replace(/\/+$/, "");
-  return `${base}/api/seller/kyc/digilocker/callback`;
+  return process.env.DIGILOCKER_REDIRECT_URI?.trim() || "https://www.axqen.app/api/seller/kyc/digilocker/callback";
 }
 
 const b64url = (buf: Buffer) => buf.toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");

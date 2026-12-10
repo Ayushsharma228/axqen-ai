@@ -106,14 +106,15 @@ function useAggregator() {
   const [warehouseId, setWarehouseId] = useState("");
   const [courierId, setCourierId] = useState("");
 
-  // Is Shipway set up? Pick the remembered aggregator if it's available.
+  // Is Shipway set up? Default to it, unless Shipdaak was picked last time.
   useEffect(() => {
     fetch("/api/admin/shipway").then(r => r.json()).then(d => {
       const on = !!d.configured;
       setShipwayOn(on);
       let saved = "";
       try { saved = localStorage.getItem(PROVIDER_PREF_KEY) ?? ""; } catch {}
-      if (on && saved === "shipway") setProviderState("shipway");
+      // Shipway is the default once it's set up; Shipdaak only if someone picked it last time.
+      if (on && saved !== "shipdaak") setProviderState("shipway");
     }).catch(() => {}).finally(() => setReady(true));
   }, []);
 

@@ -135,7 +135,7 @@ export async function POST(req: NextRequest) {
       data: {
         orderId:   order.id,
         actorId:   session.user.id,
-        actorRole: "ADMIN",
+        actorRole: session.user.role,
         event:     "DISPATCHED",
         details:   `Shipped via Shipway (${shipment.carrierName}) from AXQEN warehouse`,
         metadata:  { awb: shipment.awb, courier: shipment.carrierName, carrierId: shipment.carrierId, provider: "SHIPWAY", labelUrl: shipment.labelUrl, warehouseId },

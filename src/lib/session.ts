@@ -18,6 +18,6 @@ export async function getRouteSession(req: NextRequest) {
     },
   };
   // Audit trail: every admin change request is logged (who, what, when). GETs are skipped inside.
-  if (session.user.role === "ADMIN" || session.user.role === "OPS") await recordAdminRequest(req, { id: session.user.id, email: session.user.email, role: session.user.role });
+  if (session.user.role === "ADMIN" || session.user.role === "OPS" || session.user.role === "OPERATIONS") await recordAdminRequest(req, { id: session.user.id, email: session.user.email, role: session.user.role });
   return session;
 }

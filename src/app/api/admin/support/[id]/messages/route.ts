@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { canHandleSupport } from "@/lib/staff";
 import { encodeMessage, parseMessage } from "@/lib/ticket-content";
 import { emailTicketReply } from "@/lib/email";
 
@@ -9,7 +10,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const session = await getRouteSession(req);
-  if (!session || session.user.role !== "ADMIN")
+  if (!session || !canHandleSupport(session.user.role))
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;

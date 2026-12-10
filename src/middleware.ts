@@ -46,6 +46,13 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
+  // ── Operations & Seller Success (support, onboarding, orders, dispatch, reports) ──
+  if (pathname.startsWith("/ops")) {
+    if (!token) return NextResponse.redirect(new URL("/admin/login", req.url));
+    if (role !== "OPERATIONS" && role !== "ADMIN") return NextResponse.redirect(new URL("/login", req.url));
+    return NextResponse.next();
+  }
+
   // ── Order team routes (COD confirmation, NDR, shipping) ──────────────────
   if (pathname.startsWith("/team")) {
     if (!token) return NextResponse.redirect(new URL("/login", req.url));

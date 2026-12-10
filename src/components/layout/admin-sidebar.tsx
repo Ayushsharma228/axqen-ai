@@ -51,6 +51,7 @@ const NAV: Entry[] = [
   ]},
   { id: "support", label: "Support", icon: LifeBuoy, children: [
     { label: "Support Tickets", href: "/admin/support", badge: "support" },
+    { label: "Ops Reports",     href: "/admin/ops-reports" },
     { label: "Notifications",   href: "/admin/notifications" },
   ]},
   { id: "system", label: "System", icon: Settings2, children: [

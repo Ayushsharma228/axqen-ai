@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Loader2, Search, Send, Lock, Phone, Mail, ExternalLink, ArrowLeft, CheckCircle2, Clock, MessageSquare } from "lucide-react";
 import { MessageBody, useAttachments } from "@/components/support/ticket-ui";
 import { previewText, parseMessage } from "@/lib/ticket-content";
@@ -149,6 +150,8 @@ function TicketPane({ id, team, onBack, onChanged }: { id: string; team: { id: s
   const [busy, setBusy] = useState(false);
   const shots = useAttachments();
   const endRef = useRef<HTMLDivElement>(null);
+  // Also used inside the Operations dashboard (/ops/support), where admin pages aren't available.
+  const inAdmin = !usePathname().startsWith("/ops");
 
   const load = useCallback(() => {
     fetch(`/api/admin/support/${id}`).then(r => r.json()).then(d => (d.ticket ? setT(d.ticket) : setErr(d.error ?? "Couldn't load the ticket")));
@@ -189,10 +192,13 @@ function TicketPane({ id, team, onBack, onChanged }: { id: string; team: { id: s
             <p className="text-[11.5px] text-[#9CA3AF]">#{t.ticketNumber} · {CATEGORY[t.category] ?? t.category} · opened {when(t.createdAt)}</p>
             <p className="text-[16px] font-bold text-[#0C1220]">{t.subject}</p>
             <p className="text-[12.5px] text-[#6B7280] mt-0.5 flex items-center gap-3 flex-wrap">
-              <Link href={`/admin/sellers/${t.seller.id}`} className="font-semibold text-[#4361EE]">{t.seller.brandName || t.seller.name || t.seller.email}</Link>
+              {inAdmin
+                ? <Link href={`/admin/sellers/${t.seller.id}`} className="font-semibold text-[#4361EE]">{t.seller.brandName || t.seller.name || t.seller.email}</Link>
+                : <span className="font-semibold text-[#0C1220]">{t.seller.brandName || t.seller.name || t.seller.email}</span>}
               {phone && <a href={`tel:${phone}`} className="inline-flex items-center gap-1 hover:text-[#4361EE]"><Phone className="w-3 h-3" /> {phone}</a>}
               <a href={`mailto:${t.seller.email}`} className="inline-flex items-center gap-1 hover:text-[#4361EE]"><Mail className="w-3 h-3" /> Email</a>
-              {t.relatedOrderId && <Link href={`/admin/orders?search=${encodeURIComponent(t.relatedOrderId)}`} className="inline-flex items-center gap-1 hover:text-[#4361EE]">Order {t.relatedOrderId} <ExternalLink className="w-3 h-3" /></Link>}
+              {t.relatedOrderId && !inAdmin && <span className="inline-flex items-center gap-1">Order {t.relatedOrderId}</span>}
+              {t.relatedOrderId && inAdmin && <Link href={`/admin/orders?search=${encodeURIComponent(t.relatedOrderId)}`} className="inline-flex items-center gap-1 hover:text-[#4361EE]">Order {t.relatedOrderId} <ExternalLink className="w-3 h-3" /></Link>}
             </p>
           </div>
           <span className="text-[11px] font-bold px-2 py-0.5 rounded-md whitespace-nowrap" style={{ background: st[1], color: st[2] }}>{st[0]}</span>

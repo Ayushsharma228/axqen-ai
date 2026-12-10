@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 export async function GET(req: NextRequest) {
   const session = await getRouteSession(req);
   // The Order team only needs seller names for the filter list; no payment, KYC or contact details.
-  if (session?.user.role === "OPS") {
+  if (session?.user.role === "OPS" || session?.user.role === "OPERATIONS") {
     const sellers = await prisma.user.findMany({ where: { role: "SELLER" }, select: { id: true, name: true, brandName: true, email: true }, orderBy: { createdAt: "desc" } });
     return NextResponse.json({ sellers: sellers.map(s => ({ id: s.id, name: s.name, brandName: s.brandName, email: s.brandName || s.name ? "" : s.email })) });
   }

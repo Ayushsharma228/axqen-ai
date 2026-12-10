@@ -12,6 +12,7 @@ enum Role {
   SUPPLIER
   SALES
   OPS // Order team: COD confirmation calls, NDR calls, shipping (the /team dashboard)
+  OPERATIONS // Operations & Seller Success: support, onboarding tracker, orders, dispatch, read-only money (the /ops dashboard)
 }
 
 enum SalesStage {

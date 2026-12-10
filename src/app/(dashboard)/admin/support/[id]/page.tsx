@@ -165,7 +165,7 @@ export default function AdminTicketPage() {
         <div className="flex-1 min-w-0">
           <div className="space-y-4 mb-4">
             {ticket.messages.map((msg) => {
-              const isAdmin  = msg.author.role === "ADMIN";
+              const isAdmin  = msg.author.role !== "SELLER";
               const isSeller = !isAdmin;
 
               if (msg.isInternal) {

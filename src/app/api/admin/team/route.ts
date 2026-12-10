@@ -7,7 +7,7 @@ import { staffPasswordError } from "@/lib/password-policy";
 
 // AXQEN team accounts: Admin, Sales and the team's own Supplier account(s). Sellers are managed in Admin → Sellers.
 // No deletes: removing access replaces the password with a random one and marks the account SUSPENDED.
-const TEAM_ROLES = ["ADMIN", "OPS", "SALES", "SUPPLIER"] as const;
+const TEAM_ROLES = ["ADMIN", "OPS", "OPERATIONS", "SALES", "SUPPLIER"] as const;
 type TeamRole = (typeof TEAM_ROLES)[number];
 const isTeamRole = (r: unknown): r is TeamRole => TEAM_ROLES.includes(r as TeamRole);
 

@@ -108,7 +108,7 @@ export default function SellerTicketPage() {
         <div className="space-y-4">
           <div className="bg-white rounded-[20px] p-5 md:p-6 space-y-4">
             {ticket.messages.map(m => {
-              const team = m.author.role === "ADMIN";
+              const team = m.author.role !== "SELLER";
               const isRating = !!parseMessage(m.message).rating;
               return (
                 <div key={m.id} className={`flex gap-3 ${team ? "" : "flex-row-reverse"}`}>

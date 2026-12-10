@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, Plus, X, KeyRound, UserX, UserCheck, Eye, EyeOff, ShieldCheck, Headphones, Package, Wand2, PhoneCall } from "lucide-react";
+import { Loader2, Plus, X, KeyRound, UserX, UserCheck, Eye, EyeOff, ShieldCheck, Headphones, Package, Wand2, PhoneCall, ClipboardList } from "lucide-react";
 
-type Role = "ADMIN" | "OPS" | "SALES" | "SUPPLIER";
+type Role = "ADMIN" | "OPS" | "OPERATIONS" | "SALES" | "SUPPLIER";
 interface Member {
   id: string; name: string | null; email: string; phone: string | null; role: Role; accountStatus: "ACTIVE" | "PENDING" | "SUSPENDED";
   createdAt: string; updatedAt: string; products: number; openTickets: number;
@@ -12,6 +12,7 @@ interface Member {
 const ROLES: Record<Role, { label: string; icon: React.ElementType; bg: string; fg: string; can: string }> = {
   ADMIN: { label: "Admin", icon: ShieldCheck, bg: "#E8EDFF", fg: "#4361EE", can: "Full admin panel: sellers, orders, money, settings and this page." },
   OPS: { label: "Order team", icon: PhoneCall, bg: "#DCFCE7", fg: "#047857", can: "The Order team dashboard only: COD confirmation calls, NDR calls and shipping. No money, KYC or settings." },
+  OPERATIONS: { label: "Operations & Seller Success", icon: ClipboardList, bg: "#E0F2FE", fg: "#0369A1", can: "The Operations dashboard: seller support, onboarding tracker, COD confirmation, shipping, dispatch follow-up, daily report. Remittance and plan payments are view-only; no wallet entries, prices or discounts." },
   SALES: { label: "Sales", icon: Headphones, bg: "#FEF3C7", fg: "#B45309", can: "The sales panel only (their own leads). No admin panel access." },
   SUPPLIER: { label: "Supplier account", icon: Package, bg: "#F3E8FF", fg: "#7E22CE", can: "The supplier panel. Used as the account your catalogue products belong to." },
 };
@@ -44,7 +45,7 @@ export default function TeamRolesPage() {
     return res.ok;
   }
 
-  const groups = (["ADMIN", "OPS", "SALES", "SUPPLIER"] as Role[]).map(r => ({ role: r, members: (team ?? []).filter(m => m.role === r) }));
+  const groups = (["ADMIN", "OPERATIONS", "OPS", "SALES", "SUPPLIER"] as Role[]).map(r => ({ role: r, members: (team ?? []).filter(m => m.role === r) }));
 
   return (
     <div className="px-4 py-5 md:p-8 space-y-5" style={{ background: "var(--bg-page)", minHeight: "100vh" }}>
@@ -72,7 +73,7 @@ export default function TeamRolesPage() {
 
       {!team ? <div className="flex items-center justify-center gap-2 py-20 text-[13px] text-[#9CA3AF]"><Loader2 className="w-5 h-5 animate-spin" /> Loading team…</div> : groups.map(g => g.members.length > 0 && (
         <section key={g.role} className="bg-white rounded-xl border border-[#E8EDF6] overflow-hidden">
-          <p className="px-5 py-3 border-b border-[#F3F4F6] text-[13px] font-bold text-[#0C1220]">{ROLES[g.role].label}{g.role === "SUPPLIER" ? " accounts" : g.role === "OPS" ? " members" : "s"}</p>
+          <p className="px-5 py-3 border-b border-[#F3F4F6] text-[13px] font-bold text-[#0C1220]">{ROLES[g.role].label}{g.role === "SUPPLIER" ? " accounts" : g.role === "OPS" || g.role === "OPERATIONS" ? " members" : "s"}</p>
           <div className="divide-y divide-[#F3F4F6]">
             {g.members.map(m => {
               const removed = m.accountStatus === "SUSPENDED", self = m.id === me;

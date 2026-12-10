@@ -34,7 +34,7 @@ export default function AdminLoginPage() {
 
     // AXQEN team login: each staff role goes to its own dashboard.
     const role = session?.user?.role;
-    const home: Record<string, string> = { ADMIN: "/admin", OPS: "/team", SALES: "/sales", SUPPLIER: "/supplier" };
+    const home: Record<string, string> = { ADMIN: "/admin", OPS: "/team", OPERATIONS: "/ops", SALES: "/sales", SUPPLIER: "/supplier" };
     if (role && home[role]) {
       window.location.href = home[role];
     } else {

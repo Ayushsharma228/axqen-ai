@@ -81,6 +81,7 @@ function LoginContent() {
     // Everyone signs in here; each account type goes to its own panel.
     if (role === "ADMIN") window.location.href = "/admin";
     else if (role === "OPS") window.location.href = "/team";
+    else if (role === "OPERATIONS") window.location.href = "/ops";
     else if (role === "SUPPLIER") window.location.href = "/supplier";
     else if (role === "SALES") window.location.href = "/sales";
     else {

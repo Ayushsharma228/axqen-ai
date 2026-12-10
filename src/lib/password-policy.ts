@@ -1,7 +1,7 @@
 // Password rules. Staff (admin, sales, supplier) accounts can see customer personal data, so they need
 // stronger passwords than sellers (Shopify protected customer data requirement).
 
-export const STAFF_ROLES = new Set(["ADMIN", "OPS", "SALES", "SUPPLIER"]);
+export const STAFF_ROLES = new Set(["ADMIN", "OPS", "OPERATIONS", "SALES", "SUPPLIER"]);
 export const STAFF_PASSWORD_HINT = "At least 12 characters with upper and lower case letters, a number and a symbol";
 
 /** Error message if a staff password is too weak, else null. */

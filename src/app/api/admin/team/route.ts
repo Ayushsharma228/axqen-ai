@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
   const name = String(b.name ?? "").trim(), email = String(b.email ?? "").trim().toLowerCase(), phone = String(b.phone ?? "").replace(/\D/g, "").slice(-10) || null;
   if (!name) return NextResponse.json({ error: "Add their name" }, { status: 400 });
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: "Enter a valid email" }, { status: 400 });
-  if (!isTeamRole(b.role)) return NextResponse.json({ error: "Pick Admin, Sales or Supplier account" }, { status: 400 });
+  if (!isTeamRole(b.role)) return NextResponse.json({ error: "Pick a valid team role" }, { status: 400 });
   const bad = checkPassword(b.password);
   if (bad) return NextResponse.json({ error: bad }, { status: 400 });
   if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) return NextResponse.json({ error: "An account with this email already exists" }, { status: 409 });
@@ -84,7 +84,7 @@ export async function PATCH(req: NextRequest) {
     }
     case "setRole": {
       if (self) return NextResponse.json({ error: "You can't change your own role" }, { status: 400 });
-      if (!isTeamRole(b.role)) return NextResponse.json({ error: "Pick Admin, Sales or Supplier account" }, { status: 400 });
+      if (!isTeamRole(b.role)) return NextResponse.json({ error: "Pick a valid team role" }, { status: 400 });
       if (user.role === "ADMIN" && b.role !== "ADMIN" && activeAdmins <= 1) return NextResponse.json({ error: "This is the only admin left" }, { status: 400 });
       await prisma.user.update({ where: { id }, data: { role: b.role } });
       return NextResponse.json({ ok: true });

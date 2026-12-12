@@ -165,11 +165,20 @@ export async function createShipment(i: ShipwayShipmentInput): Promise<ShipwaySh
     },
   });
 
-  const ar = isObj(d) && isObj(d.awb_response) ? (d.awb_response as Loose) : {};
+  // awb_response can arrive as an object, a JSON string, or a one-item list.
+  let rawAr: unknown = isObj(d) ? d.awb_response : undefined;
+  if (typeof rawAr === "string") { try { rawAr = JSON.parse(rawAr); } catch {} }
+  if (Array.isArray(rawAr)) rawAr = rawAr.find(isObj);
+  const ar: Loose = isObj(rawAr) ? (rawAr as Loose) : {};
   const awb = pick(ar, "AWB", "awb", "awb_number") || deepPick(d, ["AWB", "awb_number", "awb"]);
-  if (!awb || ar.success === false) {
-    const why = pick(ar, "message") || errorText(d);
-    throw new Error(`${why ? `${why}. ` : ""}The order is now in your Shipway panel without a courier. Assign it there, or try another courier.`);
+  if (!awb || ar.success === false || ar.success === "false") {
+    // The order itself was saved in Shipway; only the courier/AWB step failed. Log the reply (no secrets in it) for support.
+    console.warn("[shipway] order pushed without AWB", i.orderNo, JSON.stringify(d).slice(0, 1500));
+    const reason = pick(ar, "message", "error", "msg") || (typeof rawAr === "string" ? rawAr : "") || errorText(ar);
+    const why = reason
+      ? `Shipway didn't assign a courier: ${reason}.`
+      : "Shipway saved the order but didn't assign a courier and gave no reason. This usually means the Shipway wallet balance is too low, or this courier doesn't serve the pincode or weight.";
+    throw new Error(`${why} The order is now in your Shipway panel: recharge or pick another courier, then assign it there.`);
   }
   const carrierId = pick(ar, "carrier_id") || (i.carrierId ?? "");
   // The reply carries only the carrier id: look its name up in the account's carrier list.

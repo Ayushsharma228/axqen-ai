@@ -110,7 +110,7 @@ export async function POST(req: NextRequest) {
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "shipment failed";
-    if (/insufficient|low balance|recharge|wallet/i.test(msg)) {
+    if (/insufficient|low balance|recharge|wallet/i.test(msg) && !msg.startsWith("Shipway saved the order")) {
       return NextResponse.json({
         error: "Shipway wallet balance is too low. Recharge Shipway, then ship again. Check the Shipway panel for this order first: it may have been partly saved there.",
         code: "SHIPWAY_LOW_BALANCE",

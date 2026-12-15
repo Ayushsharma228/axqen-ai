@@ -9,6 +9,7 @@ type Addr = { phone?: string; address?: string; address1?: string; city?: string
 interface Row {
   id: string; externalOrderId: string; status: string; paymentMode: string; totalAmount: number; awbNumber: string | null;
   customerName: string | null; customerAddress: Addr; createdAt: string; seller: string; items: { name: string; quantity: number }[];
+  sentToShipwayAt?: string | null;
 }
 interface Seller { id: string; name: string | null; brandName: string | null; email?: string }
 
@@ -38,7 +39,8 @@ export default function ReadyToShipPage() {
   useEffect(() => { const t = setTimeout(() => setSearch(q.trim()), 300); return () => clearTimeout(t); }, [q]);
 
   const all = rows ?? [];
-  const allSelected = all.length > 0 && selected.size === all.length;
+  const shippable = all.filter(r => !r.sentToShipwayAt);
+  const allSelected = shippable.length > 0 && selected.size === shippable.length;
   const toggle = (id: string) => setSelected(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const totals = useMemo(() => ({ cod: all.filter(r => r.paymentMode === "COD").length, prepaid: all.filter(r => r.paymentMode === "PREPAID").length }), [all]);
 
@@ -80,7 +82,7 @@ export default function ReadyToShipPage() {
             <table className="w-full text-[13px]">
               <thead>
                 <tr className="text-left text-[11px] uppercase tracking-wide text-[#9CA3AF] bg-[#FAFBFF]">
-                  <th className="pl-4 pr-2 py-2.5"><input type="checkbox" aria-label="Select all" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(all.map(r => r.id)))} className="accent-[#1D5CFF]" /></th>
+                  <th className="pl-4 pr-2 py-2.5"><input type="checkbox" aria-label="Select all" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(shippable.map(r => r.id)))} className="accent-[#1D5CFF]" /></th>
                   <th className="px-3 py-2.5">Order</th>
                   <th className="px-3 py-2.5">Seller</th>
                   <th className="px-3 py-2.5">Customer</th>
@@ -94,7 +96,7 @@ export default function ReadyToShipPage() {
                   const a = r.customerAddress ?? {};
                   return (
                     <tr key={r.id} className={selected.has(r.id) ? "bg-[#F5F7FF]" : "hover:bg-[#FAFBFF]"}>
-                      <td className="pl-4 pr-2 py-2.5"><input type="checkbox" aria-label={`Select ${r.externalOrderId}`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} className="accent-[#1D5CFF]" /></td>
+                      <td className="pl-4 pr-2 py-2.5"><input type="checkbox" aria-label={`Select ${r.externalOrderId}`} checked={selected.has(r.id)} disabled={!!r.sentToShipwayAt} onChange={() => toggle(r.id)} className="accent-[#1D5CFF] disabled:opacity-30" /></td>
                       <td className="px-3 py-2.5 whitespace-nowrap">
                         <span className="block font-semibold text-[#0C1220]">#{r.externalOrderId.replace(/^#/, "")}</span>
                         <span className="block text-[11px] text-[#9CA3AF]">{fmt(r.createdAt)}</span>
@@ -113,7 +115,9 @@ export default function ReadyToShipPage() {
                         <span className={`text-[10.5px] font-bold ${r.paymentMode === "COD" ? "text-[#B45309]" : "text-[#047857]"}`}>{r.paymentMode === "COD" ? "COD" : r.paymentMode === "PREPAID" ? "Prepaid" : "Payment unknown"}</span>
                       </td>
                       <td className="px-3 py-2.5 text-right">
-                        <button onClick={() => setShipOne(r)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold bg-[#EEF3FF] text-[#1D5CFF]"><Truck className="w-3.5 h-3.5" /> Ship</button>
+                        {r.sentToShipwayAt
+                          ? <span title="Ship it from the Shipway panel. The AWB comes back here automatically." className="inline-flex items-center px-2.5 py-1.5 rounded-lg text-[12px] font-semibold bg-[#FFF4E0] text-[#9A5B00] whitespace-nowrap">In Shipway · ship there</span>
+                          : <button onClick={() => setShipOne(r)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold bg-[#EEF3FF] text-[#1D5CFF]"><Truck className="w-3.5 h-3.5" /> Ship</button>}
                       </td>
                     </tr>
                   );

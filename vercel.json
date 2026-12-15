@@ -34,7 +34,7 @@
     },
     {
       "path": "/api/cron/track-shipway",
-      "schedule": "45 */2 * * *"
+      "schedule": "45 * * * *"
     },
     {
       "path": "/api/cron/issue-invoices",

@@ -2,7 +2,8 @@
 // notify the seller. Shared by the track-shipdaak cron and the seller's Refresh button.
 import { prisma } from "@/lib/prisma";
 import { mapShipdaakStatus, trackShipment, SHIPDAAK_COURIER_PREFIX, shipdaakConfigured, type ShipdaakTracking } from "@/lib/shipdaak";
-import { SHIPWAY_COURIER_PREFIX, shipwayConfigured, trackShipment as trackShipway } from "@/lib/shipway";
+import { SHIPWAY_COURIER_PREFIX, getOrderState, shipwayConfigured, shipwayStatusText, trackShipment as trackShipway } from "@/lib/shipway";
+import { getCarrierTrackingUrl } from "@/lib/shipping-adapters";
 import { recordCourierScans, scansFromShipdaak } from "@/lib/courier-scans";
 import { failedAgainAfterAction } from "@/lib/ndr";
 import { reportError } from "@/lib/errors";
@@ -164,6 +165,62 @@ export async function lastShipdaakRun(): Promise<Record<string, unknown> | null>
 
 // ── Shipway tracking run (cron, seller Refresh) ──────────────────────────────
 const SHIPWAY_LAST_RUN_KEY = "TRACK_SHIPWAY_LAST_RUN";
+
+/** Timeline marker: order was pushed to Shipway without a courier (no AWB yet). */
+export const SHIPWAY_PUSHED = "SHIPWAY_PUSHED";
+
+/**
+ * Orders pushed to Shipway without a courier: once the team ships them from the Shipway panel, copy the AWB
+ * and courier into AXQEN and mark the order shipped. Cancellation in Shipway is only noted on the timeline
+ * (the team cancels in AXQEN with a reason), since Shipway doesn't say why it was cancelled.
+ */
+export async function pickUpShipwayBookings(opts: { sellerId?: string; limit?: number } = {}) {
+  if (!shipwayConfigured()) return { checked: 0, booked: 0, errors: [] as string[] };
+  const orders = await prisma.order.findMany({
+    where: {
+      awbNumber: null,
+      status: { in: ["NEW", "PROCESSING"] as never[] },
+      createdAt: { gte: new Date(Date.now() - 45 * 86400000) },
+      timeline: { some: { eventType: SHIPWAY_PUSHED } },
+      ...(opts.sellerId ? { sellerId: opts.sellerId } : {}),
+    },
+    select: { id: true, externalOrderId: true, sellerId: true, timeline: { where: { eventType: { in: [SHIPWAY_PUSHED, "SHIPWAY_CANCELLED"] } }, select: { eventType: true } } },
+    orderBy: { updatedAt: "asc" }, take: opts.limit ?? 200,
+  });
+  let booked = 0;
+  const errors: string[] = [];
+  for (const o of orders) {
+    const orderNo = o.externalOrderId.replace(/^#/, "");
+    try {
+      const st = await getOrderState(orderNo);
+      if (!st) continue;
+      if (st.awb) {
+        const carrier = st.carrierName || "Courier";
+        await prisma.$transaction([
+          prisma.order.update({
+            where: { id: o.id },
+            data: { awbNumber: st.awb, courier: `${SHIPWAY_COURIER_PREFIX}${carrier}`, trackingUrl: getCarrierTrackingUrl(carrier, st.awb) || null, status: "SHIPPED", dispatchedAt: new Date() },
+          }),
+          prisma.orderTimeline.create({
+            data: { orderId: o.id, actorRole: "SYSTEM", event: "DISPATCHED", details: `Shipped from the Shipway panel (${carrier})`, metadata: { awb: st.awb, courier: carrier, provider: "SHIPWAY" } },
+          }),
+        ]);
+        await prisma.notification.create({
+          data: { userId: o.sellerId, type: "ORDER_UPDATE", title: "Order Shipped", message: `Order ${o.externalOrderId} has been shipped. AWB: ${st.awb}`, data: { orderId: o.id, awb: st.awb, status: "SHIPPED" } },
+        }).catch(() => {});
+        booked++;
+      } else if (st.shipmentStatus?.toUpperCase() === "CAN" && !o.timeline.some(t => t.eventType === "SHIPWAY_CANCELLED")) {
+        await prisma.orderTimeline.create({
+          data: { orderId: o.id, actorRole: "SYSTEM", event: "Cancelled in Shipway", eventType: "SHIPWAY_CANCELLED", details: `Shipway shows this order as ${shipwayStatusText("CAN").toLowerCase()} . Cancel it in AXQEN with the reason.` },
+        }).catch(() => {});
+      }
+    } catch (err) {
+      errors.push(`${orderNo}: ${err instanceof Error ? err.message : "lookup failed"}`);
+    }
+  }
+  if (errors.length) await reportError("Shipway bookings", new Error(`${errors.length} order(s) failed, e.g. ${errors[0]}`));
+  return { checked: orders.length, booked, errors: errors.slice(0, 20) };
+}
 
 /** Poll Shipway for shipments booked through it from AXQEN ("Shipway · …"). */
 export async function runShipwayTracking(opts: { sellerId?: string; limit?: number; record?: boolean } = {}) {

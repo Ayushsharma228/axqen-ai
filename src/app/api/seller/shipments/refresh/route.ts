@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
-import { runShipdaakTracking, runShipwayTracking } from "@/lib/shipdaak-sync";
+import { pickUpShipwayBookings, runShipdaakTracking, runShipwayTracking } from "@/lib/shipdaak-sync";
 
 export const maxDuration = 120;
 
@@ -10,6 +10,7 @@ export async function POST(req: NextRequest) {
   if (!session || session.user.role !== "SELLER") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  await pickUpShipwayBookings({ sellerId: session.user.id, limit: 30 }).catch(() => null);
   const [r, w] = await Promise.all([
     runShipdaakTracking({ sellerId: session.user.id, limit: 60 }),
     runShipwayTracking({ sellerId: session.user.id, limit: 40 }),

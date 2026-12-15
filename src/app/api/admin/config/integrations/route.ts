@@ -12,7 +12,7 @@ const JOBS: { path: string; schedule: string; what: string }[] = [
   { path: "verify-cod-orders", schedule: "Every hour", what: "Scores new COD orders for RTO risk" },
   { path: "issue-invoices", schedule: "Every hour (:40)", what: "Issues AXP invoices for newly delivered orders" },
   { path: "track-shipdaak", schedule: "Every 2 hours", what: "Updates Shipdaak shipment status and courier scans" },
-  { path: "track-shipway", schedule: "Every 2 hours (:45)", what: "Updates Shipway shipment status and courier scans" },
+  { path: "track-shipway", schedule: "Every hour (:45)", what: "Pulls AWBs for orders shipped from the Shipway panel, and updates Shipway tracking" },
   { path: "refresh-tracking", schedule: "Daily 11:30 AM IST", what: "Refreshes tracking for shipped orders" },
   { path: "sync-ndr", schedule: "Daily 12:30 PM IST", what: "Pulls failed deliveries (NDR) from couriers" },
   { path: "sync-meta-ads", schedule: "Every 8 hours", what: "Syncs ad spend from sellers' connected Meta accounts" },

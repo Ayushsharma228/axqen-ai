@@ -192,6 +192,58 @@ export async function createShipment(i: ShipwayShipmentInput): Promise<ShipwaySh
   };
 }
 
+/**
+ * "PUSH Orders": the order goes to Shipway with no courier; the team ships it from the Shipway panel
+ * and the hourly job pulls the AWB back. Reply: { success, message }.
+ */
+export async function pushOrder(i: Omit<ShipwayShipmentInput, "warehouseId" | "carrierId">) {
+  const [first, ...rest] = i.consignee.name.trim().split(/\s+/);
+  const addr = {
+    address: i.consignee.address1, address2: i.consignee.address2 ?? "", city: i.consignee.city, state: i.consignee.state,
+    country: "India", firstname: first || "Customer", lastname: rest.join(" "),
+    phone: digits10(i.consignee.phone), zipcode: i.consignee.pincode.replace(/\D/g, ""),
+  };
+  const prefixed = (p: string) => Object.fromEntries(Object.entries(addr).map(([k, v]) => [`${p}_${k}`, v]));
+  await call("v2orders", {
+    method: "POST",
+    body: {
+      order_id: i.orderNo,
+      products: i.items.map((it, n) => ({
+        product: it.name, price: String(it.price), product_code: it.sku || `ITEM${n + 1}`,
+        product_quantity: String(it.quantity), discount: "0", tax_rate: "0", tax_title: "IGST",
+      })),
+      discount: "0", shipping: "0", order_total: String(i.totalAmount), gift_card_amt: "0", taxes: "0",
+      payment_type: i.payType === "cod" ? "C" : "P",
+      email: i.email || "",
+      ...prefixed("billing"),
+      ...prefixed("shipping"),
+      order_weight: String(Math.max(1, Math.round(i.weightKg * 1000))), // grams
+      box_length: String(Math.round(i.length)), box_breadth: String(Math.round(i.breadth)), box_height: String(i.height ? Math.round(i.height) : 1),
+      order_date: ist(i.orderDate),
+    },
+  });
+}
+
+export type ShipwayOrderState = {
+  orderStatus: string;          // O new, A processing, E manifested, G dispatched
+  awb: string | null;           // tracking_number once a courier is booked
+  carrierName: string | null;
+  shipmentStatus: string | null;
+};
+
+/** "GET Orders" for one order id: whether Shipway has booked it yet, and with which AWB/courier. */
+export async function getOrderState(orderNo: string): Promise<ShipwayOrderState | null> {
+  const d = await call(`getorders?orderid=${encodeURIComponent(orderNo)}`);
+  const o = listOf(d).find(x => pick(x, "order_id") === orderNo) ?? listOf(d)[0];
+  if (!o) return null;
+  return {
+    orderStatus:    pick(o, "status"),
+    awb:            pick(o, "tracking_number") || null,
+    carrierName:    pick(o, "name", "carrier_title") || null,
+    shipmentStatus: pick(o, "shipment_status") || null,
+  };
+}
+
 export async function cancelShipment(awb: string) {
   await call("Cancel", { method: "POST", body: { awb_number: [awb] } });
 }

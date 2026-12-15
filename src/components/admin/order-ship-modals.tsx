@@ -139,11 +139,27 @@ function useAggregator() {
   const rememberWarehouse = () => { try { localStorage.setItem(whKeyFor(provider), warehouseId); } catch {} };
 
   return { provider, setProvider, shipwayOn, name: PROVIDER_NAME[provider], api: `/api/admin/${provider}`,
+    // Shipway is push-only: the order is sent without a courier, the team ships it from the Shipway panel,
+    // and AXQEN pulls the AWB back automatically.
+    pushing: provider === "shipway",
     loading: loading || !ready, error, setError, warehouses, couriers, warehouseId, setWarehouseId, courierId, setCourierId, rememberWarehouse };
 }
 
 function ProviderPicker({ agg, disabled }: { agg: ReturnType<typeof useAggregator>; disabled?: boolean }) {
   if (!agg.shipwayOn) return null;
+  return (
+    <div className="space-y-2">
+      <ProviderTabs agg={agg} disabled={disabled} />
+      {agg.provider === "shipway" && (
+        <p className="px-3 py-2 rounded-lg bg-blue-50 border border-blue-100 text-[12.5px] text-blue-900">
+          The order is sent to your Shipway panel without a courier. Ship it from Shipway; AXQEN picks up the AWB automatically (every hour).
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ProviderTabs({ agg, disabled }: { agg: ReturnType<typeof useAggregator>; disabled?: boolean }) {
   return (
     <div role="radiogroup" aria-label="Shipping aggregator" className="grid grid-cols-2 gap-1 p-1 bg-gray-100 rounded-xl">
       {(["shipdaak", "shipway"] as Provider[]).map(p => (
@@ -177,7 +193,7 @@ export function ShipdaakModal({ order, onClose, onShipped }: {
     const res = await fetch(agg.api, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "ship", orderId: order.id, warehouseId, courierId: courierId || undefined, weightKg: weight, length, breadth, height }),
+      body: JSON.stringify({ action: agg.pushing ? "push" : "ship", orderId: order.id, warehouseId, courierId: courierId || undefined, weightKg: weight, length, breadth, height }),
     });
     const d = await res.json();
     setShipping(false);
@@ -206,6 +222,7 @@ export function ShipdaakModal({ order, onClose, onShipped }: {
             <ProviderPicker agg={agg} disabled={shipping} />
             {error && <div className="px-3 py-2.5 rounded-lg text-sm bg-red-50 text-red-600 border border-red-100">{error}</div>}
 
+            {!agg.pushing && <>
             <div>
               <label htmlFor="sd-wh" className="block text-xs font-semibold text-gray-500 mb-1.5">Pickup warehouse</label>
               <select id="sd-wh" value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} required className={input}>
@@ -221,6 +238,7 @@ export function ShipdaakModal({ order, onClose, onShipped }: {
                 {couriers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
+            </>}
 
             <div className="grid grid-cols-4 gap-2">
               {([["Weight (kg)", weight, setWeight, "0.1"], ["L (cm)", length, setLength, "1"], ["B (cm)", breadth, setBreadth, "1"], ["H (cm)", height, setHeight, "1"]] as const).map(([label, val, set, step]) => (
@@ -235,10 +253,10 @@ export function ShipdaakModal({ order, onClose, onShipped }: {
               <button type="button" onClick={onClose} className="flex-1 px-4 py-2 text-sm font-medium text-gray-600 border border-gray-200 rounded-xl hover:bg-gray-50">
                 Cancel
               </button>
-              <button type="submit" disabled={shipping || !warehouseId}
+              <button type="submit" disabled={shipping || (!agg.pushing && !warehouseId)}
                 className="flex-1 flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white rounded-xl disabled:opacity-50"
                 style={{ background: "#155EEF" }}>
-                {shipping ? <><Loader2 className="w-4 h-4 animate-spin" /> Booking…</> : <><Truck className="w-4 h-4" /> Ship &amp; print label</>}
+                {shipping ? <><Loader2 className="w-4 h-4 animate-spin" /> {agg.pushing ? "Sending…" : "Booking…"}</> : agg.pushing ? <><Truck className="w-4 h-4" /> Send to Shipway</> : <><Truck className="w-4 h-4" /> Ship &amp; print label</>}
               </button>
             </div>
           </form>
@@ -305,7 +323,7 @@ export function BulkShipdaakModal({ orders, onClose, onDone }: {
         const res = await fetch(agg.api, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "ship", orderId: o.id, warehouseId, courierId: courierId || undefined, weightKg: weight, length, breadth, height }),
+          body: JSON.stringify({ action: agg.pushing ? "push" : "ship", orderId: o.id, warehouseId, courierId: courierId || undefined, weightKg: weight, length, breadth, height }),
         });
         const d = await res.json().catch(() => ({}));
         if (/LOW_BALANCE$/.test(String(d.code ?? ""))) {
@@ -315,7 +333,7 @@ export function BulkShipdaakModal({ orders, onClose, onDone }: {
           stopped = true;
           break;
         }
-        setResults(r => ({ ...r, [o.id]: res.ok ? { state: "done", awb: d.awb, note: d.courier } : { state: "failed", note: d.error || "Shipment failed" } }));
+        setResults(r => ({ ...r, [o.id]: res.ok ? (d.sent ? { state: "done", note: "In Shipway panel, ship it there" } : { state: "done", awb: d.awb, note: d.courier }) : { state: "failed", note: d.error || "Shipment failed" } }));
       } catch {
         setResults(r => ({ ...r, [o.id]: { state: "failed", note: "Network error" } }));
       }
@@ -351,7 +369,7 @@ export function BulkShipdaakModal({ orders, onClose, onDone }: {
 
   const input = "w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:bg-gray-50";
   const tone: Record<RowResult["state"], string> = { waiting: "text-gray-400", booking: "text-blue-600", done: "text-emerald-700", failed: "text-red-600", skipped: "text-amber-700" };
-  const label: Record<RowResult["state"], string> = { waiting: "Ready", booking: "Booking…", done: "Shipped", failed: "Failed", skipped: "Skipped" };
+  const label: Record<RowResult["state"], string> = { waiting: "Ready", booking: agg.pushing ? "Sending…" : "Booking…", done: agg.pushing ? "Sent" : "Shipped", failed: "Failed", skipped: "Skipped" };
 
   return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
@@ -371,7 +389,7 @@ export function BulkShipdaakModal({ orders, onClose, onDone }: {
             <ProviderPicker agg={agg} disabled={running || finished} />
             {error && <div className="px-3 py-2.5 rounded-lg text-sm bg-red-50 text-red-600 border border-red-100">{error}</div>}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {!agg.pushing && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label htmlFor="bsd-wh" className="block text-xs font-semibold text-gray-500 mb-1.5">Pickup warehouse</label>
                 <select id="bsd-wh" value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} required disabled={running || finished} className={input}>
@@ -386,7 +404,7 @@ export function BulkShipdaakModal({ orders, onClose, onDone }: {
                   {couriers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </div>
-            </div>
+            </div>}
 
             <div>
               <p className="text-xs font-semibold text-gray-500 mb-1.5">Package (used for every order)</p>
@@ -411,7 +429,7 @@ export function BulkShipdaakModal({ orders, onClose, onDone }: {
                       {r.state === "booking" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                       {label[r.state]}
                     </span>
-                    <span className="w-[190px] truncate text-right text-[11.5px] text-gray-500" title={r.note ?? r.awb}>{r.state === "done" ? `${r.note ?? ""} · ${r.awb}` : r.note ?? ""}</span>
+                    <span className="w-[190px] truncate text-right text-[11.5px] text-gray-500" title={r.note ?? r.awb}>{r.state === "done" ? [r.note, r.awb].filter(Boolean).join(" · ") : r.note ?? ""}</span>
                   </li>
                 );
               })}
@@ -436,18 +454,18 @@ export function BulkShipdaakModal({ orders, onClose, onDone }: {
               {!finished ? (
                 <>
                   <button type="button" onClick={onClose} disabled={running} className="flex-1 px-4 py-2 text-sm font-medium text-gray-600 border border-gray-200 rounded-xl hover:bg-gray-50 disabled:opacity-40">Cancel</button>
-                  <button type="submit" disabled={running || !warehouseId || toShip.length === 0}
+                  <button type="submit" disabled={running || (!agg.pushing && !warehouseId) || toShip.length === 0}
                     className="flex-1 flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white rounded-xl disabled:opacity-50" style={{ background: "#155EEF" }}>
-                    {running ? <><Loader2 className="w-4 h-4 animate-spin" /> Booking {booked.length + failed.length + 1} of {orders.length - skipped.length}…</> : <><Truck className="w-4 h-4" /> Ship {toShip.length} order{toShip.length === 1 ? "" : "s"}</>}
+                    {running ? <><Loader2 className="w-4 h-4 animate-spin" /> Booking {booked.length + failed.length + 1} of {orders.length - skipped.length}…</> : <><Truck className="w-4 h-4" /> {agg.pushing ? "Send" : "Ship"} {toShip.length} order{toShip.length === 1 ? "" : "s"}{agg.pushing ? " to Shipway" : ""}</>}
                   </button>
                 </>
               ) : (
                 <>
                   <button type="button" onClick={onClose} className="flex-1 px-4 py-2 text-sm font-medium text-gray-600 border border-gray-200 rounded-xl hover:bg-gray-50">Close</button>
-                  <button type="button" onClick={printLabels} disabled={labelBusy || booked.length === 0}
+                  {!agg.pushing && <button type="button" onClick={printLabels} disabled={labelBusy || booked.length === 0}
                     className="flex-1 flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white rounded-xl disabled:opacity-50" style={{ background: "#155EEF" }}>
                     {labelBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Print {booked.length} label{booked.length === 1 ? "" : "s"}
-                  </button>
+                  </button>}
                 </>
               )}
             </div>

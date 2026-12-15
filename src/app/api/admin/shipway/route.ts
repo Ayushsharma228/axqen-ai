@@ -4,7 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { canDoOrderOps } from "@/lib/staff";
 import { getCarrierTrackingUrl } from "@/lib/shipping-adapters";
 import { BLOCKED_MESSAGE, ordersBlockedFor } from "@/lib/plan-billing";
-import { SHIPWAY_COURIER_PREFIX, createShipment, getCarriers, getWarehouses, shipwayConfigured } from "@/lib/shipway";
+import { SHIPWAY_COURIER_PREFIX, createShipment, getCarriers, getWarehouses, pushOrder, shipwayConfigured } from "@/lib/shipway";
+import { SHIPWAY_PUSHED } from "@/lib/shipdaak-sync";
 
 async function requireOps(req: NextRequest) {
   const session = await getRouteSession(req);
@@ -37,7 +38,9 @@ async function savedLabel(orderId: string): Promise<string | null> {
   return null;
 }
 
-// POST { action: "ship", orderId, warehouseId, courierId?, weightKg, length, breadth, height }
+// POST { action: "push", orderId, weightKg, length, breadth, height } → send the order to Shipway without a courier.
+//      The team ships it from the Shipway panel; the hourly track-shipway job pulls the AWB back.
+//      (Booking an AWB from AXQEN — action "ship" — is switched off: Shipway orders are shipped from Shipway.)
 // POST { action: "label", orderId }
 // POST { action: "labels", orderIds: string[] } → each order's label link (Shipway has no combined label call)
 export async function POST(req: NextRequest) {
@@ -65,7 +68,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ labelUrl: url });
   }
 
-  if (body.action !== "ship") return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+  if (body.action === "ship") return NextResponse.json({ error: "Shipway orders are pushed to Shipway and shipped from the Shipway panel. Use Send to Shipway." }, { status: 400 });
+  if (body.action !== "push") return NextResponse.json({ error: "Unknown action" }, { status: 400 });
   if (await ordersBlockedFor(order.sellerId)) return NextResponse.json({ error: BLOCKED_MESSAGE }, { status: 409 });
   if (order.awbNumber) return NextResponse.json({ error: `Order already has AWB ${order.awbNumber}` }, { status: 400 });
   if (["CANCELLED", "DELIVERED", "RTO", "HIDDEN"].includes(order.status)) {
@@ -76,7 +80,11 @@ export async function POST(req: NextRequest) {
   }
 
   const warehouseId = String(body.warehouseId ?? "").trim();
-  if (!warehouseId) return NextResponse.json({ error: "Choose a pickup warehouse" }, { status: 400 });
+  if (body.action === "ship" && !warehouseId) return NextResponse.json({ error: "Choose a pickup warehouse" }, { status: 400 });
+  if (body.action === "push") {
+    const sent = await prisma.orderTimeline.findFirst({ where: { orderId: order.id, eventType: SHIPWAY_PUSHED }, select: { id: true } });
+    if (sent) return NextResponse.json({ error: "Already sent to Shipway. Ship it from the Shipway panel; the AWB comes back here automatically." }, { status: 400 });
+  }
 
   const addr = (order.customerAddress ?? {}) as Record<string, string>;
   const phone   = (addr.phone ?? "").replace(/\D/g, "").slice(-10);
@@ -88,6 +96,41 @@ export async function POST(req: NextRequest) {
   if (missing.length) return NextResponse.json({ error: `Customer ${missing.join(", ")} missing or invalid on this order` }, { status: 400 });
 
   const num = (v: unknown, d: number) => (Number(v) > 0 ? Number(v) : d);
+
+  if (body.action === "push") {
+    try {
+      await pushOrder({
+        orderNo:     order.externalOrderId.replace(/^#/, ""),
+        orderDate:   order.createdAt,
+        payType:     order.paymentMode === "COD" ? "cod" : "prepaid",
+        totalAmount: order.totalAmount,
+        weightKg:    num(body.weightKg, 0.5),
+        length:      num(body.length, 23),
+        breadth:     num(body.breadth, 13),
+        height:      num(body.height, 4),
+        email:       addr.email ?? null,
+        consignee:   { name: order.customerName ?? "Customer", address1, address2: addr.address2 ?? "", city, state, pincode, phone },
+        items:       order.items.length
+          ? order.items.map((i) => ({ name: i.name, quantity: i.quantity, price: i.price, sku: i.sku }))
+          : [{ name: "Product", quantity: 1, price: order.totalAmount }],
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "couldn't send the order";
+      // Already in Shipway (e.g. sent earlier from the panel or a previous attempt): just start tracking it.
+      if (!/already\s+(exist|present|added)|duplicate/i.test(msg)) {
+        return NextResponse.json({ error: `Shipway: ${msg}` }, { status: 502 });
+      }
+    }
+    await prisma.orderTimeline.create({
+      data: {
+        orderId: order.id, actorId: session.user.id, actorRole: session.user.role,
+        event: "Sent to Shipway", eventType: SHIPWAY_PUSHED,
+        details: "Sent to the Shipway panel without a courier. AXQEN picks up the AWB once it's shipped from Shipway.",
+        metadata: { provider: "SHIPWAY", orderNo: order.externalOrderId.replace(/^#/, "") },
+      },
+    });
+    return NextResponse.json({ success: true, sent: true });
+  }
 
   let shipment;
   try {

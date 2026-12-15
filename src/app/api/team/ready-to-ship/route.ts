@@ -30,10 +30,15 @@ export async function GET(req: NextRequest) {
       customerName: true, customerAddress: true, createdAt: true,
       seller: { select: { brandName: true, name: true } },
       items: { select: { name: true, quantity: true } },
+      timeline: { where: { eventType: "SHIPWAY_PUSHED" }, select: { createdAt: true }, take: 1 },
     },
   });
 
   return NextResponse.json({
-    orders: orders.map(o => ({ ...o, createdAt: o.createdAt.toISOString(), seller: o.seller.brandName || o.seller.name || "Seller" })),
+    orders: orders.map(({ timeline, ...o }) => ({
+      ...o, createdAt: o.createdAt.toISOString(), seller: o.seller.brandName || o.seller.name || "Seller",
+      // Pushed to Shipway: waiting to be shipped from the Shipway panel (AWB comes back automatically).
+      sentToShipwayAt: timeline[0]?.createdAt.toISOString() ?? null,
+    })),
   });
 }

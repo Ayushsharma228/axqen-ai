@@ -1,4 +1,5 @@
 {
+  "git": { "deploymentEnabled": { "axqen-free-plan": false } },
   "crons": [
     {
       "path": "/api/cron/refresh-tracking",

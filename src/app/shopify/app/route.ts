@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { sellerAccess } from "@/lib/seller-access";
 import { prisma } from "@/lib/prisma";
 import { getPendingInstall, installAuthorizeUrl, normalizeShopDomain, topLevelRedirectResponse, verifyOAuthHmac } from "@/lib/shopify";
 
@@ -117,7 +118,7 @@ export async function GET(req: NextRequest) {
 
   const store = await prisma.shopifyStore.findFirst({
     where: { storeUrl: shop },
-    select: { storeName: true, lastSyncAt: true, lastSyncError: true, clientId: true, accessTokenExpiresAt: true, seller: { select: { brandName: true, name: true, email: true } } },
+    select: { sellerId: true, storeName: true, lastSyncAt: true, lastSyncError: true, clientId: true, accessTokenExpiresAt: true, seller: { select: { brandName: true, name: true, email: true } } },
   });
   // Not connected through the AXQEN AI app (or uninstalled and reopened): authenticate first.
   const pending = store ? null : await getPendingInstall(shop);
@@ -125,6 +126,8 @@ export async function GET(req: NextRequest) {
 
   let body: string;
   if (store) {
+    const access = await sellerAccess(store.sellerId);
+    if (!access.basic) return new NextResponse("Verify your AXQEN account before opening the dashboard.", { status: 403 });
     const who = store.seller.brandName || store.seller.name || store.seller.email;
     const orders = await prisma.order.count({ where: { source: "SHOPIFY", seller: { shopifyStore: { storeUrl: shop } } } }).catch(() => 0);
     const status = store.lastSyncError
@@ -144,7 +147,7 @@ export async function GET(req: NextRequest) {
         <div id="stats" class="stats"><div><span id="live-orders">${orders}</span>Orders in AXQEN</div></div>
         <h2>Recent orders</h2>
         <div id="orders" class="table-wrap"><p class="muted">Loading orders…</p></div>
-        <p class="muted">The AXQEN team confirms COD orders by phone, books shipments, follows up failed deliveries and handles returns. Payouts, NDR and profit reports are in your full AXQEN dashboard at www.axqen.app (log in with your AXQEN account).</p>
+        <p class="muted">${access.managed ? "The AXQEN team confirms COD orders by phone, books shipments, follows up failed deliveries and handles returns." : "Order sync is free. Managed fulfilment and payouts require verification and approval."} Payouts, NDR and profit reports are in your full AXQEN dashboard at www.axqen.app (log in with your AXQEN account).</p>
       </div>`;
   } else {
     body = `

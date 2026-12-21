@@ -1,3 +1,4 @@
+import { PAID_PLANS_ENABLED } from "@/lib/plan-pricing";
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -57,6 +58,7 @@ export async function POST(
       password: hashedPassword,
       role: "SELLER",
       plan: plan as Plan,
+      ...(!PAID_PLANS_ENABLED && plan === "DROPSHIPPING" && { planTier: "FREE" }),
       accountStatus: "ACTIVE",
       onboardingDone: false,
     },

@@ -1,3 +1,4 @@
+import { PAID_PLANS_ENABLED } from "@/lib/plan-pricing";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
@@ -47,6 +48,7 @@ export async function POST(req: NextRequest) {
         phone: normalizedPhone,
         password: hashed,
         role: "SELLER",
+        ...(!PAID_PLANS_ENABLED && { plan: "DROPSHIPPING" as const, planTier: "FREE" }),
         accountStatus: "PENDING",
         onboardingDone: false,
       },

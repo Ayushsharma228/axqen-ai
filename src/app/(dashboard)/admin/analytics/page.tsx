@@ -96,7 +96,7 @@ export default function PlatformAnalyticsPage() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               {[
-                { l: `Commission (₹${data.feePerDelivered} × delivered)`, v: t.commission, s: "Invoiced to sellers at month end" },
+                { l: `Commission (₹${data.feePerDelivered} × billable deliveries)`, v: t.commission, s: "Invoiced to sellers at month end" },
                 { l: "Packing on invoices", v: t.packing, s: t.packingMissing ? `${t.packingMissing} delivered orders have no packing yet` : "From AXP invoices" },
                 { l: "Plan payments received", v: t.plans, s: "Incl. GST, as recorded in Plan Billing" },
                 { l: "Paid to sellers", v: t.paidOut, s: "Remittances marked paid, after RTO deductions" },

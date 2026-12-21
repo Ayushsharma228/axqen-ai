@@ -1,3 +1,4 @@
+import { sellerAccess, approvalRequired } from "@/lib/seller-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -28,6 +29,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid status" }, { status: 400 });
   }
 
+  if (["PROCESSING", "SHIPPED", "IN_TRANSIT", "DELIVERED"].includes(status)) {
+    const owners = await prisma.order.findMany({ where: { id: { in: [orderId] } }, distinct: ["sellerId"], select: { sellerId: true } });
+    for (const owner of owners) {
+      if (!(await sellerAccess(owner.sellerId)).managed) return NextResponse.json({ error: approvalRequired }, { status: 403 });
+    }
+  }
   await prisma.order.update({
     where: { id: orderId },
     data: {

@@ -23,6 +23,13 @@ export async function PATCH(
   if (!["APPROVED", "REJECTED"].includes(action))
     return NextResponse.json({ error: "action must be APPROVED or REJECTED" }, { status: 400 });
 
+  const account = await prisma.user.findUnique({ where: { id }, select: { planTier: true, paymentReference: true } });
+  const free = account?.planTier === "FREE";
+  if (free && payment) return NextResponse.json({ error: "Free accounts require no payment" }, { status: 400 });
+
+  if (payment && account?.paymentReference && await prisma.auditLog.findUnique({ where: { id: "razorpay:" + account.paymentReference } }))
+    return NextResponse.json({ error: "Payment already verified. Approve without recording another payment." }, { status: 409 });
+
   // Signup payment is collected offline and recorded here, at KYC approval. Validate before changing anything.
   let pay: { amount: number; paidAt: Date; mode: string; transactionId: string | null; note: string | null } | null = null;
   if (action === "APPROVED" && activate && payment) {
@@ -75,7 +82,7 @@ export async function PATCH(
     });
     result.activated = true;
     let period = await prisma.planPeriod.findFirst({ where: { sellerId: id }, orderBy: { periodNo: "asc" } });
-    if (!period && u.plan) {
+    if (!free && !period && u.plan) {
       try { period = await startPlanBilling(id, new Date(), session.user.id); result.billingStarted = true; }
       catch (e) { result.warning = e instanceof Error ? e.message : "Couldn't start plan billing"; }
     }

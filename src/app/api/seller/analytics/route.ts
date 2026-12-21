@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
 
   const seller = await prisma.user.findUnique({
     where: { id: sellerId },
-    select: { dataStartDate: true },
+    select: { planTier: true, dataStartDate: true },
   });
   const dataStart = seller?.dataStartDate ?? null;
 
@@ -79,7 +79,7 @@ export async function GET(req: NextRequest) {
       where: { sellerId },
       select: { storeUrl: true, storeName: true, lastSyncAt: true, lastSyncError: true },
     }),
-    getPlatformFeePerOrder(),
+    seller?.planTier === "FREE" ? 0 : getPlatformFeePerOrder(),
   ]);
 
   const total = orders.length;

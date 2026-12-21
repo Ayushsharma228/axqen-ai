@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const tier = (user.planTier ?? "STARTER").toUpperCase();
-  const price = user.plan ? PLAN_PRICES_INR[user.plan]?.[tier as keyof (typeof PLAN_PRICES_INR)["DROPSHIPPING"]] ?? null : null;
+  const price = tier === "FREE" ? 0 : user.plan ? PLAN_PRICES_INR[user.plan]?.[tier as keyof (typeof PLAN_PRICES_INR)["DROPSHIPPING"]] ?? null : null;
 
   // Existing fields kept as they were; new ones added alongside.
   return NextResponse.json({

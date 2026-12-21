@@ -63,6 +63,7 @@ export function PlanPaymentsPanel() {
   const { billing, loading } = useBilling();
 
   if (loading) return <div className="flex items-center justify-center gap-2 py-16 text-[13px] text-[#9CA3AF]"><Loader2 className="w-5 h-5 animate-spin text-[#4361EE]" /> Loading plan payments…</div>;
+  if (billing?.tier === "FREE") return <p className="text-sm text-slate-600">AXQEN Free · No plan payments required.</p>;
   if (!billing || billing.periods.length === 0) {
     return (
       <div className="bg-white rounded-xl border border-[#E8EDF6] p-6 max-w-2xl">

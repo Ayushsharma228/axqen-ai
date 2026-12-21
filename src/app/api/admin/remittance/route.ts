@@ -1,3 +1,4 @@
+import { sellerAccess, approvalRequired } from "@/lib/seller-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -94,6 +95,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "No orders selected" }, { status: 400 });
   }
 
+  if (!(await sellerAccess(sellerId)).managed) return NextResponse.json({ error: approvalRequired }, { status: 403 });
+  const ids = includedOrders.map((o: { id: string }) => o.id);
+  if (await prisma.order.count({ where: { sellerId, id: { in: ids } } }) !== ids.length)
+    return NextResponse.json({ error: "Check order ownership" }, { status: 400 });
   let totalRemittance = 0;
   const now = new Date();
 
@@ -172,6 +177,7 @@ export async function POST(req: NextRequest) {
         });
         if (orderRecord) {
           const breakdown = await calculateSettlement({
+            sellerId: orderRecord.sellerId,
             totalAmount:    orderRecord.totalAmount,
             productCost,
             shippingCharge,
@@ -257,6 +263,9 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "txId and bankTxId required" }, { status: 400 });
   }
 
+  const pending = await prisma.walletTransaction.findUnique({ where: { id: txId }, select: { sellerId: true } });
+  if (!pending || !(await sellerAccess(pending.sellerId)).managed)
+    return NextResponse.json({ error: approvalRequired }, { status: 403 });
   const tx = await prisma.walletTransaction.update({
     where: { id: txId },
     data: { bankTxId: bankTxId.trim() },

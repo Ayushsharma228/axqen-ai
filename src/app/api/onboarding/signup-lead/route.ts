@@ -25,6 +25,7 @@ export async function POST(req: NextRequest) {
     where: { id: session.user.id },
     select: { name: true, email: true, phone: true, plan: true, planTier: true },
   });
+  if (user?.planTier === "FREE") return NextResponse.json({ ok: true, skipped: "free account" });
   if (!user?.phone) return NextResponse.json({ ok: true, skipped: "no phone" });
 
   const service = user.plan === "MARKETPLACE" ? "Marketplace" : "Dropshipping";

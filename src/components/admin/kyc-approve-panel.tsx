@@ -13,11 +13,12 @@ export function KycApprovePanel({ seller, onDone }: {
   onDone: (text: string, ok: boolean) => void;
 }) {
   const needsActivation = seller.accountStatus !== "ACTIVE";
-  const base = seller.plan ? (PLAN_PRICES_INR as Record<string, Record<string, number>>)[seller.plan]?.[(seller.planTier ?? "STARTER").toUpperCase()] ?? PLAN_PRICES_INR[seller.plan as "DROPSHIPPING" | "MARKETPLACE"]?.STARTER : null;
+  const free = seller.planTier === "FREE";
+  const base = !free && seller.plan ? (PLAN_PRICES_INR as Record<string, Record<string, number>>)[seller.plan]?.[(seller.planTier ?? "STARTER").toUpperCase()] ?? PLAN_PRICES_INR[seller.plan as "DROPSHIPPING" | "MARKETPLACE"]?.STARTER : null;
   const withGst = base != null ? Math.round(base * 1.18 * 100) / 100 : null;
 
   const [activate, setActivate] = useState(needsActivation);
-  const [received, setReceived] = useState(true);
+  const [received, setReceived] = useState(!free);
   const [amount, setAmount] = useState(withGst != null ? String(withGst) : "");
   const [paidAt, setPaidAt] = useState(new Date().toISOString().slice(0, 10));
   const [mode, setMode] = useState("UPI");
@@ -30,7 +31,7 @@ export function KycApprovePanel({ seller, onDone }: {
     const body: Record<string, unknown> = { action: "APPROVED" };
     if (activate) {
       body.activate = true;
-      if (received) body.payment = { amount, paidAt, mode, transactionId: tx };
+      if (!free && received) body.payment = { amount, paidAt, mode, transactionId: tx };
     }
     const res = await fetch(`/api/admin/kyc/${seller.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const d = await res.json().catch(() => ({}));
@@ -55,10 +56,10 @@ export function KycApprovePanel({ seller, onDone }: {
             <input id={`act-${seller.id}`} type="checkbox" checked={activate} onChange={e => setActivate(e.target.checked)} className="mt-0.5 accent-[#1D5CFF]" />
             <span>
               <span className="block text-[13px] font-semibold text-[#0C1220]">Also activate the account</span>
-              <span className="block text-[11.5px] text-[#6B7280]">Opens their dashboard and starts {planLabel} billing from today.</span>
+              <span className="block text-[11.5px] text-[#6B7280]">{free ? "Opens AXQEN Free without billing." : `Opens their dashboard and starts ${planLabel} billing from today.`}</span>
             </span>
           </label>
-          {activate && (
+          {activate && !free && (
             <div className="pl-6 space-y-2.5">
               <label className="flex items-center gap-2 text-[12.5px] text-[#374151] cursor-pointer">
                 <input id={`rcv-${seller.id}`} type="checkbox" checked={received} onChange={e => setReceived(e.target.checked)} className="accent-[#1D5CFF]" />

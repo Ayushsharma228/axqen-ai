@@ -1,5 +1,6 @@
 "use client";
 
+import { useSession } from "next-auth/react";
 import { Fragment, useState, useEffect, useMemo } from "react";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell,
@@ -100,6 +101,15 @@ function daysAgo(n: number) {
 
 // ── Main ───────────────────────────────────────────────────────────────────
 export default function MetaAdsPage() {
+  const { data, status } = useSession();
+  if (status === "loading") return null;
+  if (data?.user.planTier === "FREE") return (
+    <p className="p-6">Advertising is optional. Manage third-party ad spending directly with Meta. AXQEN Free requires no wallet recharge.</p>
+  );
+  return <ManagedAds />;
+}
+
+function ManagedAds() {
   const [campaigns,    setCampaigns]    = useState<Campaign[]>([]);
   const [summary,      setSummary]      = useState<Summary | null>(null);
   const [entries,      setEntries]      = useState<AdEntry[]>([]);

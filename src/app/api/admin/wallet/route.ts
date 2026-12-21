@@ -1,3 +1,4 @@
+import { sellerAccess, approvalRequired } from "@/lib/seller-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -43,6 +44,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "sellerId, type and amount are required" }, { status: 400 });
   }
 
+  const access = await sellerAccess(sellerId);
+  if (access.free && (type !== "CREDIT" || !(Number(amount) > 0)))
+    return NextResponse.json({ error: "Free accounts do not support manual wallet charges." }, { status: 403 });
+  if (!access.managed) return NextResponse.json({ error: approvalRequired }, { status: 403 });
   const tx = await prisma.walletTransaction.create({
     data: {
       sellerId,

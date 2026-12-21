@@ -1,3 +1,4 @@
+import { sellerAccess } from "@/lib/seller-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -100,6 +101,7 @@ export async function POST(req: NextRequest) {
       case "recordPayment": {
         const p = await prisma.planPeriod.findUnique({ where: { id: String(b.periodId) } });
         if (!p) throw new Error("Period not found");
+        if ((await sellerAccess(p.sellerId)).free) throw new Error("Free accounts require no plan payments");
         const amount = Number(b.amount);
         if (!isFinite(amount) || amount <= 0) throw new Error("Enter the amount received");
         const paidAt = date(b.paidAt);
@@ -108,6 +110,7 @@ export async function POST(req: NextRequest) {
         if (!MODES.includes(mode)) throw new Error("Pick how it was paid");
         const tx = String(b.transactionId ?? "").trim();
         if (mode !== "CASH" && !tx) throw new Error("Enter the transaction ID / UTR");
+        if (tx && await prisma.auditLog.findUnique({ where: { id: "razorpay:" + tx } })) throw new Error("Payment already verified");
         const payment = await prisma.planPayment.create({
           data: {
             periodId: p.id, sellerId: p.sellerId, amount: Math.round(amount * 100) / 100, paidAt, mode,
@@ -126,6 +129,7 @@ export async function POST(req: NextRequest) {
       case "deletePayment": {
         const pay = await prisma.planPayment.findUnique({ where: { id: String(b.paymentId) } });
         if (!pay) throw new Error("Payment not found");
+        if (pay.mode === "RAZORPAY") throw new Error("Verified payment history cannot be deleted");
         await prisma.planPayment.delete({ where: { id: pay.id } });
         return NextResponse.json({ ok: true });
       }

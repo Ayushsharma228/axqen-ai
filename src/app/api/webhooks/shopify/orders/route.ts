@@ -1,3 +1,4 @@
+import { sellerAccess } from "@/lib/seller-access";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isAxqenEditedAddress } from "@/lib/order-address";
@@ -207,6 +208,9 @@ export async function POST(req: NextRequest) {
       metadata: { topic, paymentMode },
     },
   });
+
+  // Keep synchronisation available while managed operations await approval.
+  if (!(await sellerAccess(sellerId)).managed) return NextResponse.json({ ok: true });
 
   // Auto-assign best supplier
   let supplierId: string | null = null;

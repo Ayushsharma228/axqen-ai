@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
       remittanceTxId: { not: null },
     },
     select: {
-      id: true, sellerId: true, supplierId: true, source: true,
+      id: true, sellerId: true, supplierId: true, source: true, seller: { select: { planTier: true } },
       totalAmount: true, productCost: true, shippingCharge: true,
       packingCharge: true, rtoCharge: true, remittanceTxId: true,
       externalOrderId: true,
@@ -32,10 +32,11 @@ export async function POST(req: NextRequest) {
 
     try {
       const breakdown = await calculateSettlement({
+        sellerId: order.sellerId,
         totalAmount:    order.totalAmount,
         productCost:    order.productCost    ?? 0,
         shippingCharge: order.shippingCharge ?? 50,
-        packingCharge:  order.packingCharge  ?? 20,
+        packingCharge:  order.packingCharge ?? (order.seller.planTier === "FREE" ? 0 : 20),
         rtoCharge:      order.rtoCharge      ?? 0,
         source:         order.source,
       });

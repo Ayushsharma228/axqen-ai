@@ -1,3 +1,4 @@
+import { sellerAccess } from "@/lib/seller-access";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { SellerActionError, verifySessionToken } from "@/lib/shopify";
@@ -18,6 +19,7 @@ async function storeFor(req: NextRequest) {
     where: { storeUrl: shop },
     select: { id: true, sellerId: true, storeName: true, lastSyncAt: true, lastSyncError: true, seller: { select: { brandName: true, name: true } } },
   });
+  if (store && !(await sellerAccess(store.sellerId)).basic) return { shop: null, store: null };
   return { shop, store };
 }
 

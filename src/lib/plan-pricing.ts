@@ -1,4 +1,13 @@
 // Single source for setup-plan prices (₹, before GST). Signup UI, Razorpay order creation and invoices all read this.
+// Build-time switch shared by the public UI and server routes. Default to free only.
+export const PAID_PLANS_ENABLED = process.env.NEXT_PUBLIC_PAID_PLANS_ENABLED === "true";
+export const FREE_FEATURES = [
+  "AXQEN Seller Dashboard", "Shopify Store Integration", "Product Catalogue Access",
+  "Automatic Order Synchronisation", "Shipment Tracking", "Order Management",
+  "Sales and Order Analytics", "Help & Support",
+];
+export const FREE_COSTS = "No setup, monthly or per-order AXQEN platform or operations fee. Optional fulfilment costs include supplier price + applicable GST + ₹10 per product and courier cost + ₹10 for forward shipping. Packing and return shipping may apply. Third-party advertising is separate and optional.";
+
 export type Service = "DROPSHIPPING" | "MARKETPLACE";
 export type Tier = "STARTER" | "GROWTH" | "SCALE";
 
@@ -16,6 +25,7 @@ export const TEST_PLAN_ENABLED = false;
 
 /** Amount in paise for Razorpay. Unknown service/tier falls back to Dropshipping Starter. */
 export function planAmountPaise(service?: string | null, tier?: string | null): number {
+  if (tier === "FREE") return 0;
   if ((tier ?? "").toUpperCase() === TEST_TIER) return TEST_PRICE_INR * 100;
   const s = (service ?? "DROPSHIPPING").toUpperCase() as Service;
   const t = (tier ?? "STARTER").toUpperCase() as Tier;

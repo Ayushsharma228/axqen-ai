@@ -35,7 +35,7 @@ export async function middleware(req: NextRequest) {
       return NextResponse.redirect(login);
     }
     if (role !== "SELLER") return NextResponse.redirect(new URL("/login", req.url));
-    if (!onboardingDone) return NextResponse.redirect(new URL("/onboarding", req.url));
+    if (!onboardingDone && token.planTier !== "FREE") return NextResponse.redirect(new URL("/onboarding", req.url));
     return NextResponse.next();
   }
 

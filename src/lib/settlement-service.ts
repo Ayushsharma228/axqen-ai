@@ -1,3 +1,4 @@
+import { sellerAccess, approvalRequired } from "@/lib/seller-access";
 import { prisma } from "@/lib/prisma";
 import { walletService } from "@/lib/wallet-service";
 import { ledgerService } from "@/lib/ledger-service";
@@ -36,6 +37,7 @@ export interface SettlementBreakdown {
 
 export async function calculateSettlement(
   order: {
+    sellerId: string;
     totalAmount:    number;
     productCost:    number | null;
     shippingCharge: number | null;
@@ -45,9 +47,11 @@ export async function calculateSettlement(
   }
 ): Promise<SettlementBreakdown> {
   // Flat platform fee per delivered order. Default ₹20.
-  const platformFeeFlat = await getConfig("PLATFORM_FEE", 20);
+  const access = await sellerAccess(order.sellerId);
+  if (!access.managed) throw new Error(approvalRequired);
+  const platformFeeFlat = access.free ? 0 : await getConfig("PLATFORM_FEE", 20);
   const defaultShipping = await getConfig("DEFAULT_SHIPPING_CHARGE", 50);
-  const defaultPacking  = await getConfig("DEFAULT_PACKING_CHARGE", 0);
+  const defaultPacking  = access.free ? 0 : await getConfig("DEFAULT_PACKING_CHARGE", 0);
   const gstRate         = await getConfig("GST_ON_FEES_RATE", 18);
 
   const sellingPrice   = order.totalAmount;
@@ -107,10 +111,13 @@ export async function generateSettlement(orderId: string): Promise<{ settlementI
 
   if (!order) throw new Error(`Order ${orderId} not found`);
 
+  const access = await sellerAccess(order.sellerId);
+  if (!access.managed) throw new Error(approvalRequired);
+
   // Stamp resolved charge defaults onto the order if not already set
   const needsStamp = order.packingCharge == null || order.shippingCharge == null;
   if (needsStamp) {
-    const stampedPacking  = order.packingCharge  ?? await getConfig("DEFAULT_PACKING_CHARGE",  20);
+    const stampedPacking  = order.packingCharge  ?? (access.free ? 0 : await getConfig("DEFAULT_PACKING_CHARGE", 20));
     const stampedShipping = order.shippingCharge ?? await getConfig("DEFAULT_SHIPPING_CHARGE", 50);
     await prisma.order.update({
       where: { id: orderId },

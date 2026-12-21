@@ -1,3 +1,4 @@
+import { sellerAccess, approvalRequired } from "@/lib/seller-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -77,6 +78,13 @@ export async function PATCH(req: NextRequest) {
   }
   if (!bankTxId?.trim() && !referenceNo?.trim()) {
     return NextResponse.json({ error: "bankTxId or referenceNo required" }, { status: 400 });
+  }
+
+  const payments = await prisma.supplierPayment.findMany({
+    where: { id: { in: paymentIds } }, select: { order: { select: { sellerId: true } } },
+  });
+  for (const sellerId of new Set(payments.map(p => p.order.sellerId))) {
+    if (!(await sellerAccess(sellerId)).managed) return NextResponse.json({ error: approvalRequired }, { status: 403 });
   }
 
   await prisma.supplierPayment.updateMany({

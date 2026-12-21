@@ -1,5 +1,6 @@
 "use client";
 
+import { useSession } from "next-auth/react";
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import {
@@ -61,6 +62,7 @@ function timeAgo(s: string) {
 }
 
 export default function SupportPage() {
+  const { data: session } = useSession();
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<"ACTIVE" | "DONE" | "ALL">("ACTIVE");
@@ -163,7 +165,7 @@ export default function SupportPage() {
             <h2 className="text-[14px] font-bold text-[#0C1220]">Common questions</h2>
           </div>
           <ul className="divide-y divide-[#F3F4F6]">
-            {FAQS.map((f, i) => (
+            {FAQS.filter(f => f.href !== "/seller/meta-ads" || (session && session.user.planTier !== "FREE")).map((f, i) => (
               <li key={f.q}>
                 <button onClick={() => setOpenFaq(openFaq === i ? null : i)} aria-expanded={openFaq === i}
                   className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[#FAFBFF]">

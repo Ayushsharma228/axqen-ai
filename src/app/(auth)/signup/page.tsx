@@ -7,7 +7,7 @@ import {
   Eye, EyeOff, Check, ChevronRight, ChevronLeft, Store, Sprout, ShoppingBag, Package, ArrowRight,
   Zap, TrendingUp, Crown, Mail, Loader2, RefreshCw,
 } from "lucide-react";
-import { PLAN_PRICES_INR, TEST_TIER, TEST_PRICE_INR, TEST_PLAN_ENABLED, type Service, type Tier } from "@/lib/plan-pricing";
+import { PAID_PLANS_ENABLED, FREE_COSTS, PLAN_PRICES_INR, TEST_TIER, TEST_PRICE_INR, TEST_PLAN_ENABLED, type Service, type Tier } from "@/lib/plan-pricing";
 import { PRICING, MARKETPLACE_PLAN } from "@/components/landing/content";
 
 const BLUE   = "#0048DF";
@@ -90,7 +90,7 @@ function StepBar({ current }: { current: number }) {
 }
 
 export default function SignupPage() {
-  const [step, setStep]       = useState(0);
+  const [step, setStep]       = useState(PAID_PLANS_ENABLED ? 0 : 1);
   const [error, setError]     = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -110,10 +110,11 @@ export default function SignupPage() {
   const [planTier,   setPlanTier]   = useState<PlanCard["tier"] | "">("");
   const [testMode,   setTestMode]   = useState(false);
   const [goal,       setGoal]       = useState<GoalId | null>(null);
-  const [showGoal,   setShowGoal]   = useState(true);
+  const [showGoal,   setShowGoal]   = useState(PAID_PLANS_ENABLED);
 
   // Preselect the plan picked on the website pricing section (/signup?plan=growth) and skip the goal question.
   useEffect(() => {
+    if (!PAID_PLANS_ENABLED) return;
     const p = new URLSearchParams(window.location.search).get("plan")?.toUpperCase();
     if (p === "STARTER" || p === "GROWTH" || p === "SCALE") { setPlanTier(p); setShowGoal(false); }
     if (TEST_PLAN_ENABLED && p === TEST_TIER) { setTestMode(true); setPlanTier(TEST_TIER); setShowGoal(false); }
@@ -185,6 +186,10 @@ export default function SignupPage() {
       const d = await res.json().catch(() => ({})) as { error?: string };
       if (!res.ok) { setError(d.error ?? "Verification failed."); setOtpLoading(false); return; }
       setEmailVerified(true);
+    }
+    if (!PAID_PLANS_ENABLED) {
+      window.location.assign("/seller/shopify");
+      return;
     }
     // The plan was chosen before the account existed; save it now that there is a session.
     const saved = (await saveStep({ step: "service", service })) && (await saveStep({ step: "plan", planTier }));
@@ -278,7 +283,7 @@ export default function SignupPage() {
           </div>
         ) : (
         <>
-        <StepBar current={step} />
+        {PAID_PLANS_ENABLED && <StepBar current={step} />}
 
         {/* Card */}
         <div className="rounded-2xl p-8 bg-white shadow-sm" style={{ border: "1px solid #e5e7eb" }}>
@@ -402,10 +407,15 @@ export default function SignupPage() {
           {/* ── Step 1: Account ── */}
           {step === 1 && (
             <form onSubmit={handleCreateAccount} className="space-y-4">
-              <button type="button" onClick={() => setStep(0)}
+              {PAID_PLANS_ENABLED ? <button type="button" onClick={() => setStep(0)}
                 className="flex items-center gap-1 text-xs font-semibold -mt-1 mb-2 hover:opacity-70" style={{ color: BLUE }}>
                 <ChevronLeft className="w-3.5 h-3.5" /> Change plan
-              </button>
+              </button> : (
+                <div className="rounded-xl p-4 text-sm" style={{ background: BLUEDIM }}>
+                  <strong style={{ color: BLUE }}>AXQEN Free · ₹0/month · Free to install</strong>
+                  <p className="mt-2 text-xs leading-relaxed">{FREE_COSTS}</p>
+                </div>
+              )}
               {selectedPlan && (
                 <div className="flex items-center justify-between px-4 py-3 rounded-xl text-sm" style={{ background: BLUEDIM, border: `1px solid ${BLUEBORDER}` }}>
                   <span style={{ color: "#374151" }}>

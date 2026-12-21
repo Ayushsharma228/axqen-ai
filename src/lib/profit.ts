@@ -13,7 +13,7 @@ export async function platformFeePerOrder() {
 type AddrJson = { state?: string; province?: string } | null;
 
 export async function computeProfit(sellerId: string, days: number | null) {
-  const seller = await prisma.user.findUnique({ where: { id: sellerId }, select: { dataStartDate: true } });
+  const seller = await prisma.user.findUnique({ where: { id: sellerId }, select: { planTier: true, dataStartDate: true } });
   const since = days ? new Date(Date.now() - days * 86400000) : null;
   const floor = seller?.dataStartDate ?? null;
   const gte = floor && since ? (floor > since ? floor : since) : (floor ?? since);
@@ -31,7 +31,7 @@ export async function computeProfit(sellerId: string, days: number | null) {
       where: { sellerId, ...(gte ? { date: { gte } } : {}) },
       select: { amount: true, date: true },
     }),
-    platformFeePerOrder(),
+    seller?.planTier === "FREE" ? 0 : platformFeePerOrder(),
   ]);
 
   const month = (d: Date) => new Date(d.getTime() + 5.5 * 3600000).toISOString().slice(0, 7); // IST month

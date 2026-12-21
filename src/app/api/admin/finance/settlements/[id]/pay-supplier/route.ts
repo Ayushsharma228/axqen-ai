@@ -1,3 +1,4 @@
+import { sellerAccess, approvalRequired } from "@/lib/seller-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -21,11 +22,12 @@ export async function POST(
 
   const payment = await prisma.supplierPayment.findUnique({
     where: { id },
-    include: { order: { select: { id: true } } },
+    include: { order: { select: { sellerId: true, id: true } } },
   });
   if (!payment) return NextResponse.json({ error: "Supplier payment not found" }, { status: 404 });
   if (payment.status === "PAID") return NextResponse.json({ error: "Already paid" }, { status: 409 });
 
+  if (!(await sellerAccess(payment.order.sellerId)).managed) return NextResponse.json({ error: approvalRequired }, { status: 403 });
   await prisma.supplierPayment.update({
     where: { id },
     data:  {

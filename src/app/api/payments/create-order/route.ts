@@ -1,3 +1,4 @@
+import { PAID_PLANS_ENABLED } from "@/lib/plan-pricing";
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -11,10 +12,12 @@ export async function POST() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  if (!PAID_PLANS_ENABLED) return NextResponse.json({ error: "Paid plans are unavailable" }, { status: 403 });
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
     select: { planTier: true, plan: true, paymentConfirmed: true, name: true, email: true, phone: true },
   });
+  if (user?.planTier === "FREE") return NextResponse.json({ error: "No plan payment required" }, { status: 403 });
   if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
   if (user.paymentConfirmed) return NextResponse.json({ error: "Payment already completed" }, { status: 400 });
 

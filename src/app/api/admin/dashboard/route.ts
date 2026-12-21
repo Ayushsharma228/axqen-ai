@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
     }),
     prisma.planPeriod.findMany({ where: { dueDate: { lt: now } }, select: { id: true, sellerId: true, amountDue: true, discount: true } }),
     prisma.planPeriod.findMany({ where: { startDate: { lte: now } }, select: { id: true, sellerId: true, amountDue: true, discount: true } }),
-    prisma.order.findMany({ where: { status: { not: "HIDDEN" }, createdAt: { gte: since } }, select: { status: true, totalAmount: true, packingCharge: true, sellerId: true } }),
+    prisma.order.findMany({ where: { status: { not: "HIDDEN" }, createdAt: { gte: since } }, select: { status: true, totalAmount: true, packingCharge: true, sellerId: true, seller: { select: { planTier: true } } } }),
     prisma.order.findMany({
       where: { status: { not: "HIDDEN" }, createdAt: { gte: since30 } },
       select: { status: true, createdAt: true, sellerId: true, seller: { select: { name: true, brandName: true, email: true } } },
@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
     prisma.walletTransaction.findMany({ select: { id: true, type: true, amount: true, note: true, remittanceDate: true, bankTxId: true, createdAt: true, sellerId: true } }),
     platformFeePerOrder(),
     prisma.planPayment.aggregate({ where: { paidAt: { gte: monthStart } }, _sum: { amount: true } }),
-    prisma.order.findMany({ where: { status: "DELIVERED", createdAt: { gte: monthStart } }, select: { packingCharge: true } }),
+    prisma.order.findMany({ where: { status: "DELIVERED", createdAt: { gte: monthStart } }, select: { packingCharge: true, seller: { select: { planTier: true } } } }),
   ]);
 
   // Plan dues: pending with GST, overdue sellers
@@ -122,13 +122,13 @@ export async function GET(req: NextRequest) {
     key: {
       days, orders: rangeOrders.length, delivered: del.length, rto,
       deliveredPct: done ? Math.round((del.length / done) * 100) : null, rtoPct: done ? Math.round((rto / done) * 100) : null,
-      gmv: Math.round(gmv), earned: Math.round(del.length * fee + packing), activeSellers: new Set(rangeOrders.map(o => o.sellerId)).size,
+      gmv: Math.round(gmv), earned: Math.round(del.filter(o => o.seller.planTier !== "FREE").length * fee + packing), activeSellers: new Set(rangeOrders.map(o => o.sellerId)).size,
     },
     trend, sellers, products,
     money: {
       toPay: Math.round(awaiting + scheduledAmount), awaiting: Math.round(awaiting), scheduled: Math.round(scheduledAmount),
       toCollect: Math.round(toCollect),
-      earnedThisMonth: Math.round(monthDelivered.length * fee + monthDelivered.reduce((n, o) => n + (o.packingCharge ?? 0), 0) + (monthPlanPays._sum.amount ?? 0)),
+      earnedThisMonth: Math.round(monthDelivered.filter(o => o.seller.planTier !== "FREE").length * fee + monthDelivered.reduce((n, o) => n + (o.packingCharge ?? 0), 0) + (monthPlanPays._sum.amount ?? 0)),
     },
   });
 }

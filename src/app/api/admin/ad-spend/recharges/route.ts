@@ -28,9 +28,10 @@ export async function POST(req: NextRequest) {
   if (!sellerId || !date || !isFinite(value) || value <= 0) {
     return NextResponse.json({ error: "Seller, date and a positive amount are required" }, { status: 400 });
   }
-  const seller = await prisma.user.findFirst({ where: { id: sellerId, role: "SELLER" }, select: { id: true } });
+  const seller = await prisma.user.findFirst({ where: { id: sellerId, role: "SELLER" }, select: { planTier: true, id: true } });
   if (!seller) return NextResponse.json({ error: "Seller not found" }, { status: 404 });
 
+  if (seller.planTier === "FREE") return NextResponse.json({ error: "Free accounts have no ad wallet top-ups" }, { status: 403 });
   const recharge = await prisma.metaRecharge.create({
     data: { sellerId, date: new Date(date), amount: value, note: (note?.trim() || `Recorded by ${session.user.name ?? "AXQEN team"}`).slice(0, 300) },
     include: { seller: { select: { id: true, name: true, brandName: true, email: true } } },

@@ -40,9 +40,10 @@ export async function POST(req: NextRequest) {
   if (!sellerId) return NextResponse.json({ error: "sellerId required" }, { status: 400 });
 
   if (action === "activate") {
+    const seller = await prisma.user.findUnique({ where: { id: sellerId }, select: { planTier: true } });
     await prisma.user.update({
       where: { id: sellerId },
-      data: { accountStatus: "ACTIVE", paymentConfirmed: true },
+      data: { accountStatus: "ACTIVE", ...(seller?.planTier !== "FREE" && { paymentConfirmed: true }) },
     });
     return NextResponse.json({ success: true });
   }

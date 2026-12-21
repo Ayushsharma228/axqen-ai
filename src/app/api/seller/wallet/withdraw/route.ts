@@ -1,3 +1,4 @@
+import { sellerAccess, approvalRequired } from "@/lib/seller-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -22,6 +23,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const sellerId = session.user.id;
+  if (!(await sellerAccess(session.user.id)).managed) return NextResponse.json({ error: approvalRequired }, { status: 403 });
   const { amount } = await req.json();
 
   if (!amount || amount <= 0)

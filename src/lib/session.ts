@@ -1,3 +1,4 @@
+import { sellerAccess } from "@/lib/seller-access";
 import { getToken } from "next-auth/jwt";
 import { NextRequest } from "next/server";
 import { Role, Plan, AccountStatus } from "@prisma/client";
@@ -6,6 +7,7 @@ import { recordAdminRequest } from "@/lib/audit";
 export async function getRouteSession(req: NextRequest) {
   const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
   if (!token) return null;
+  if (token.role === "SELLER" && token.planTier === "FREE" && !(await sellerAccess(token.id)).basic) return null;
   const session = {
     user: {
       id:              token.id as string,

@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
       gstNumber: true, bankName: true, bankHolder: true,
       bankAccount: true, bankIfsc: true, aadhaarNumber: true,
       agreementAccepted: true, kycStatus: true, onboardingDone: true,
-      plan: true, planTier: true, paymentConfirmed: true, phoneVerified: true,
+      accountStatus: true, plan: true, planTier: true, paymentConfirmed: true, phoneVerified: true,
       kycMethod: true, kycVerifiedName: true,
     },
   });
@@ -34,6 +34,14 @@ export async function PATCH(req: NextRequest) {
 
   const body = await req.json();
   const { step } = body;
+
+  if (["agreement", "kyc", "complete"].includes(step)) {
+    const account = await prisma.user.findUnique({
+      where: { id: session.user.id }, select: { planTier: true, agreementAccepted: true, kycMethod: true },
+    });
+    if (account?.planTier === "FREE" && (step !== "complete" || !account.agreementAccepted || account.kycMethod !== "DIGILOCKER"))
+      return NextResponse.json({ error: "Complete verification and accept the agreement for managed services." }, { status: 403 });
+  }
 
   const triggerActivationUpdate = () => {
     setImmediate(async () => {
@@ -89,7 +97,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Verify your identity with DigiLocker to continue." }, { status: 400 });
   }
 
-  // ── Complete (called after payment is verified) ────────────────────────────
+  // ── Complete onboarding ────────────────────────────
   if (step === "complete") {
     const updated = await prisma.user.update({
       where: { id: session.user.id },
@@ -112,7 +120,7 @@ export async function PATCH(req: NextRequest) {
           userId:  a.id,
           type:    "GENERAL",
           title:   "New Seller Onboarded",
-          message: `${updated.name ?? "A new seller"} completed onboarding & payment. Plan: ${updated.planTier ?? updated.plan ?? "—"}`,
+          message: `${updated.name ?? "A new seller"} completed onboarding. Plan: ${updated.planTier ?? updated.plan ?? "—"}`,
           data:    { sellerId: session.user.id, sellerEmail: updated.email },
         })),
       });

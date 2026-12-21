@@ -1,8 +1,28 @@
+import { PAID_PLANS_ENABLED, FREE_FEATURES, FREE_COSTS } from "@/lib/plan-pricing";
 import { Check, Receipt, RotateCcw } from "lucide-react";
 import { C } from "./constants";
 import { PRICING } from "./content";
 
 export function Plans() {
+  if (!PAID_PLANS_ENABLED) return (
+    <section id="plans" className="py-20 md:py-28 px-5 md:px-6" style={{ background: C.card }}>
+      <div className="max-w-3xl mx-auto">
+        <p className="axq-eyebrow text-center mb-6">Pricing</p>
+        <div className="rounded-2xl p-7 md:p-10 text-white" style={{ background: `linear-gradient(155deg, ${C.action}, ${C.deep})` }}>
+          <h2 className="text-3xl font-bold text-white">AXQEN Free</h2>
+          <p className="mt-3"><span className="axq-display text-[44px]">₹0</span>/month · Free to install</p>
+          <ul className="my-7 grid gap-4 sm:grid-cols-2 border-t border-white/20 pt-7">
+            {FREE_FEATURES.map(feature => <li key={feature} className="flex items-center gap-2">
+              <Check size={18} color={C.lime} className="shrink-0" />{feature}
+            </li>)}
+          </ul>
+          <a href="/signup" className="axq-btn axq-btn-lime w-full">Create free account</a>
+        </div>
+        <p className="mt-5 text-sm leading-relaxed" style={{ color: C.body }}>{FREE_COSTS}</p>
+      </div>
+    </section>
+  );
+
   return (
     <section id="plans" className="py-20 md:py-28 px-5 md:px-6" style={{ background: C.card }}>
       <div className="max-w-[1200px] mx-auto">

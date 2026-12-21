@@ -61,6 +61,8 @@ export function PlanBillingDrawer({ sellerId, onClose, onChanged }: { sellerId: 
 
         {!data || !b ? (
           <div className="flex justify-center py-20"><Loader2 className="w-6 h-6 animate-spin text-[#4361EE]" /></div>
+        ) : data.seller.planTier === "FREE" ? (
+          <p className="p-5 text-sm">AXQEN Free · No plan payment required.</p>
         ) : (
           <div className="p-5 space-y-4">
             {err && <p className="text-[12.5px] text-[#B91C1C] bg-[#FEF2F2] rounded-lg px-3 py-2">{err}</p>}

@@ -1,3 +1,4 @@
+import { sellerAccess, approvalRequired } from "@/lib/seller-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -62,6 +63,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (body.action !== "ship") return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+  if (!(await sellerAccess(order.sellerId)).managed) return NextResponse.json({ error: approvalRequired }, { status: 403 });
   if (await ordersBlockedFor(order.sellerId)) return NextResponse.json({ error: BLOCKED_MESSAGE }, { status: 409 });
 
   if (order.awbNumber) return NextResponse.json({ error: `Order already has AWB ${order.awbNumber}` }, { status: 400 });

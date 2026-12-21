@@ -1,3 +1,4 @@
+import { sellerAccess, approvalRequired } from "@/lib/seller-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -24,6 +25,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Already processed" }, { status: 400 });
 
   if (action === "APPROVED") {
+  if (!(await sellerAccess(withdrawal.sellerId)).managed) return NextResponse.json({ error: approvalRequired }, { status: 403 });
     // Create DEBIT wallet transaction to reduce seller balance
     const walletTx = await prisma.walletTransaction.create({
       data: {

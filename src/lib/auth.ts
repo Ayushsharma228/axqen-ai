@@ -80,6 +80,7 @@ export const authOptions: NextAuthOptions = {
           name: user.name,
           role: user.role,
           plan: user.plan,
+          planTier: user.planTier,
           accountStatus: user.accountStatus,
           onboardingDone: user.onboardingDone,
         };
@@ -90,12 +91,20 @@ export const authOptions: NextAuthOptions = {
     async jwt({ token, user, trigger, session }) {
       if (user) {
         token.role = user.role as Role;
+        token.planTier = user.planTier;
         token.plan = user.plan as Plan | null;
         token.id = user.id;
         token.accountStatus = user.accountStatus;
         token.onboardingDone = user.onboardingDone;
       }
-      if (trigger === "update") {
+      if (trigger === "update" && token.role === "SELLER") {
+        // Refresh activation from the database after review, never from browser-supplied flags.
+        const seller = await prisma.user.findUnique({
+          where: { id: token.id as string },
+          select: { plan: true, planTier: true, accountStatus: true, onboardingDone: true },
+        });
+        if (seller) Object.assign(token, seller);
+      } else if (trigger === "update") {
         if (session?.plan) token.plan = session.plan;
         if (session?.accountStatus) token.accountStatus = session.accountStatus;
         if (session?.onboardingDone !== undefined) token.onboardingDone = session.onboardingDone;
@@ -106,6 +115,7 @@ export const authOptions: NextAuthOptions = {
       if (token) {
         session.user.id = token.id as string;
         session.user.role = token.role as Role;
+        session.user.planTier = token.planTier;
         session.user.plan = token.plan as Plan | null;
         session.user.accountStatus = token.accountStatus as AccountStatus;
         session.user.onboardingDone = token.onboardingDone as boolean;

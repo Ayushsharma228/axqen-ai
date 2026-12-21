@@ -279,7 +279,7 @@ export default function ProfilePage() {
                   ))}
                   <div className="flex items-center justify-between px-4 py-3 text-[13px]">
                     <span className="text-[#6B7280]">Payment</span>
-                    {billing && billing.periods.length > 0
+                    {p.tier === "FREE" ? <span className="font-semibold text-[#047857]">No payment required</span> : billing && billing.periods.length > 0
                       ? billing.totals.pending > 0
                         ? <span className="font-semibold text-[#DC2626]">₹{Math.round(billing.totals.pending).toLocaleString("en-IN")} pending</span>
                         : <span className="font-semibold text-[#047857] flex items-center gap-1"><CheckCircle2 className="w-4 h-4" /> Fully paid</span>

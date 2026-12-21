@@ -1,3 +1,4 @@
+import { sellerAccess, approvalRequired } from "@/lib/seller-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -19,9 +20,10 @@ export async function POST(
 
   const order = await prisma.order.findUnique({
     where:  { id },
-    select: { id: true, status: true, supplierId: true },
+    select: { sellerId: true, id: true, status: true, supplierId: true },
   });
   if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
+  if (!(await sellerAccess(order.sellerId)).managed) return NextResponse.json({ error: approvalRequired }, { status: 403 });
   if (order.supplierId) {
     return NextResponse.json({ error: "Order already has a supplier assigned" }, { status: 400 });
   }

@@ -1,3 +1,4 @@
+import { FREE_COSTS, PAID_PLANS_ENABLED } from "@/lib/plan-pricing";
 // Approved copy source: AXQEN_AI_Website_Copywriting_Brief.pdf — preserve wording unless a change is requested.
 
 export const NAV = [
@@ -127,11 +128,11 @@ export const MARKETPLACE_PLAN = {
 export const FAQS = [
   { q: "What is AXQEN AI?", a: "AXQEN AI is an AI Commerce Operating System designed to bring key e-commerce workflows such as store management, products, suppliers, orders, shipping, NDR/RTO and business visibility into one connected platform." },
   { q: "Who can use AXQEN AI?", a: "AXQEN is designed for people starting an e-commerce business, Shopify store owners, marketplace sellers, multi-channel sellers and growing D2C brands. Capabilities depend on the selected plan and supported integrations." },
-  { q: "How does onboarding work?", a: "The client shares business details, selects a plan, completes payment and submits required KYC documents. After verification and agreement completion, the onboarding team proceeds with the agreed setup." },
+  { q: "How does onboarding work?", a: PAID_PLANS_ENABLED ? "The client shares business details, selects a plan, completes payment and submits required KYC documents. After verification and agreement completion, the onboarding team proceeds with the agreed setup." : "Create your free account, verify your email and connect Shopify from your dashboard. Managed fulfilment and payouts require identity verification and approval." },
   { q: "Which platforms are supported?", a: "The intended ecosystem includes Shopify, Amazon, Flipkart and Meesho, alongside relevant shipping and payment integrations. Integrations marked “Coming soon” on this page are not yet live." },
   { q: "Do I need technical knowledge?", a: "The service is designed to help clients with setup and operational workflows. Client involvement depends on the selected plan and tasks being completed." },
-  { q: "How does pricing work?", a: "AXQEN offers one-time setup plans. A per-delivered-order platform and operations fee, shipping charges and product procurement costs may also apply as described on the pricing page." },
-  { q: "Can I upgrade my plan?", a: "Contact the AXQEN team to review available upgrade options and applicable commercial terms." },
+  { q: "How does pricing work?", a: PAID_PLANS_ENABLED ? "AXQEN offers one-time setup plans. A per-delivered-order platform and operations fee, shipping charges and product procurement costs may also apply as described on the pricing page." : FREE_COSTS },
+  { q: "Can I upgrade my plan?", a: PAID_PLANS_ENABLED ? "Contact the AXQEN team to review available upgrade options and applicable commercial terms." : "Only AXQEN Free is available to new sellers." },
 ];
 
 export const DROPSHIPPING = {
@@ -164,9 +165,9 @@ export const DROPSHIPPING = {
   faqs: [
     { q: "What does a dropshipping provider do?", a: "A dropshipping provider handles the operations behind your store: sourcing products from suppliers, processing orders, shipping them to your customers and handling returns. With AXQEN, these workflows run through one platform so you can focus on marketing and sales." },
     { q: "Do I need to buy or store inventory?", a: "No. You don't hold stock. Products are procured from suppliers as orders are placed, at supplier product cost plus applicable GST plus ₹10." },
-    { q: "How much does it cost to start dropshipping with AXQEN?", a: "Setup plans are one-time: Starter ₹9,999, Growth ₹19,999 and Scale ₹39,999, each plus 18% GST. Per delivered order there is a ₹20 + 18% GST platform and operations fee, forward shipping at actual courier cost + ₹10, and your Meta Ads budget is funded separately. Cancelled orders carry a ₹0 platform fee and there is no monthly subscription." },
-    { q: "Do you set up the Shopify store for me?", a: "Yes. Every plan includes professional Shopify store setup, a 1-year domain, payment gateway integration assistance and product imports (up to 100 on Starter, unlimited on Scale)." },
-    { q: "What happens when an order is returned (RTO)?", a: "RTO orders are tracked in AXQEN and their costs appear as deductions in your wallet. On Growth, AXQEN charges no RTO management fee for 12 months and absorbs applicable forward and reverse shipping on RTO orders; on Scale this benefit is lifetime." },
+    { q: "How much does it cost to start dropshipping with AXQEN?", a: PAID_PLANS_ENABLED ? "Setup plans are one-time: Starter ₹9,999, Growth ₹19,999 and Scale ₹39,999, each plus 18% GST. Per delivered order there is a ₹20 + 18% GST platform and operations fee, forward shipping at actual courier cost + ₹10, and your Meta Ads budget is funded separately. Cancelled orders carry a ₹0 platform fee and there is no monthly subscription." : FREE_COSTS },
+    { q: "Do you set up the Shopify store for me?", a: PAID_PLANS_ENABLED ? "Yes. Every plan includes professional Shopify store setup, a 1-year domain, payment gateway integration assistance and product imports (up to 100 on Starter, unlimited on Scale)." : "AXQEN Free lets you connect your existing Shopify store. Managed store setup is not included." },
+    { q: "What happens when an order is returned (RTO)?", a: PAID_PLANS_ENABLED ? "RTO orders are tracked in AXQEN and their costs appear as deductions in your wallet. On Growth, AXQEN charges no RTO management fee for 12 months and absorbs applicable forward and reverse shipping on RTO orders; on Scale this benefit is lifetime." : "Returns are tracked in AXQEN. Return shipping costs may apply." },
     { q: "Can I sell on Amazon too?", a: "AXQEN can connect an Amazon seller account to bring Amazon orders into the platform alongside your Shopify orders. Talk to the AXQEN team about what's available for your business." },
   ],
 };

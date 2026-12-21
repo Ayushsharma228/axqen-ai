@@ -3,8 +3,9 @@
 // - Due dates are agreed with the seller and set by the AXQEN team.
 // - Dropshipping payouts: a pending due is HELD from payouts (not used to pay the due) and released once the due is paid.
 // - Marketplace: after a period's due date passes unpaid, orders aren't processed.
+import type { PlanPeriod, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { PLAN_PRICES_INR } from "@/lib/plan-pricing";
+import { PAID_PLANS_ENABLED, PLAN_PRICES_INR } from "@/lib/plan-pricing";
 
 export const RENEWAL_MONTHS = 3;
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -17,6 +18,7 @@ export const payableOf = (p: { amountDue: number; discount?: number | null }) =>
 
 export function planPrice(plan: string | null | undefined, tier: string | null | undefined): number | null {
   if (plan !== "DROPSHIPPING" && plan !== "MARKETPLACE") return null;
+  if (tier === "FREE") return 0;
   const t = (tier ?? "STARTER").toUpperCase() as keyof (typeof PLAN_PRICES_INR)["DROPSHIPPING"];
   return PLAN_PRICES_INR[plan]?.[t] ?? PLAN_PRICES_INR[plan]?.STARTER ?? null;
 }
@@ -101,21 +103,47 @@ export async function getBilling(sellerId: string): Promise<Billing> {
   };
 }
 
+// Credit only the captured amount. Never infer GST, discounts or a second payment.
+export async function applyVerifiedReceipt(tx: Prisma.TransactionClient, period: PlanPeriod, receipt: {
+  plan: string; tier: string | null; amount: number; paidAt: string; paymentId: string;
+}) {
+  if (period.plan !== receipt.plan || period.tier !== receipt.tier || period.tier === "FREE" ||
+      receipt.amount <= 0 || receipt.amount > payableOf(period) ||
+      await tx.planPayment.findFirst({ where: { OR: [{ periodId: period.id }, { transactionId: receipt.paymentId }] } })) return false;
+  await tx.planPayment.create({ data: {
+    sellerId: period.sellerId, periodId: period.id, amount: receipt.amount,
+    paidAt: new Date(receipt.paidAt), mode: "RAZORPAY", transactionId: receipt.paymentId,
+  } });
+  return true;
+}
+
 /** Start billing for a seller's plan (period 1). Start date = activation date, editable later. */
 export async function startPlanBilling(sellerId: string, startDate: Date, by?: string) {
   const seller = await prisma.user.findUnique({ where: { id: sellerId }, select: { plan: true, planTier: true } });
   if (!seller?.plan) throw new Error("This seller has no plan yet");
+  if (seller.planTier === "FREE") throw new Error("AXQEN Free has no plan billing");
   const exists = await prisma.planPeriod.findFirst({ where: { sellerId }, select: { id: true } });
   if (exists) throw new Error("Billing is already started for this seller");
   const amount = planPrice(seller.plan, seller.planTier);
   if (amount == null) throw new Error("No price is set for this plan");
-  return prisma.planPeriod.create({
-    data: {
-      sellerId, plan: seller.plan, tier: seller.planTier, periodNo: 1, startDate,
-      endDate: seller.plan === "MARKETPLACE" ? addMonths(startDate, RENEWAL_MONTHS) : null,
-      amountDue: amount, createdById: by ?? null,
-    },
-  });
+  return prisma.$transaction(async tx => {
+    const period = await tx.planPeriod.create({
+      data: {
+        sellerId, plan: seller.plan!, tier: seller.planTier, periodNo: 1, startDate,
+        endDate: seller.plan === "MARKETPLACE" ? addMonths(startDate, RENEWAL_MONTHS) : null,
+        amountDue: amount, createdById: by ?? null,
+      },
+    });
+    const user = await tx.user.findUnique({ where: { id: sellerId }, select: { paymentReference: true } });
+    if (user?.paymentReference) {
+      const verified = await tx.auditLog.findUnique({ where: { id: "razorpay:" + user.paymentReference } });
+      if (verified?.sellerId === sellerId && verified.area === "PLAN_PAYMENT") {
+        const receipt = verified.details as Parameters<typeof applyVerifiedReceipt>[2];
+        if (!await applyVerifiedReceipt(tx, period, receipt)) throw new Error("Review verified payment before starting billing");
+      }
+    }
+    return period;
+  }, { isolationLevel: "Serializable" });
 }
 
 /** Create Marketplace renewal periods that have come due (cron, daily). */
@@ -194,6 +222,7 @@ const PLAN_LABEL = (plan: string | null | undefined, tier: string | null | undef
  * `startDate` is used only when moving to Marketplace (its 3-month cycle starts then).
  */
 export async function changePlan(sellerId: string, plan: string, tier: string | null, startDate: Date, by?: string) {
+  if (!PAID_PLANS_ENABLED) throw new Error("New paid plans are unavailable");
   if (plan !== "DROPSHIPPING" && plan !== "MARKETPLACE") throw new Error("Pick Dropshipping or Marketplace");
   const t = plan === "MARKETPLACE" ? "STARTER" : (tier ?? "").toUpperCase();
   if (plan === "DROPSHIPPING" && !["STARTER", "GROWTH", "SCALE"].includes(t)) throw new Error("Pick Starter, Growth or Scale");

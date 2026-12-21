@@ -1,3 +1,4 @@
+import { sellerAccess } from "@/lib/seller-access";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { encrypt, decrypt } from "@/lib/encrypt";
@@ -79,6 +80,7 @@ async function completeShopifyInstall(req: NextRequest, shop: string, code: stri
     ?? (session?.user.role === "SELLER" && !(await prisma.shopifyStore.findUnique({ where: { sellerId: session.user.id }, select: { id: true } })) ? session.user.id : null);
 
   if (sellerId) {
+    if (!(await sellerAccess(sellerId)).basic) return failText("Verify your AXQEN account first.");
     await prisma.shopifyStore.upsert({
       where:  { sellerId },
       create: { sellerId, storeName, storeUrl: shop, ...tokenFields(tokenData), clientId: null, clientSecret: null },

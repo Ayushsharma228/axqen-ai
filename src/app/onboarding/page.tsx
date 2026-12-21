@@ -60,6 +60,8 @@ export default function OnboardingPage() {
   // User data
   const [sellerName, setSellerName] = useState("");
   const [plan,       setPlan]       = useState("");
+  const [code, setCode] = useState("");
+  const [accountStatus, setAccountStatus] = useState("");
   const [planTier,   setPlanTier]   = useState("");
   const [paid,       setPaid]       = useState(false);
 
@@ -85,6 +87,7 @@ export default function OnboardingPage() {
       .then((d) => {
         setSellerName(d.name ?? "");
         setPlan(d.plan ?? "");
+        setAccountStatus(d.accountStatus);
         setPlanTier(d.planTier ?? "");
         setPaid(Boolean(d.paymentConfirmed));
         if (d.businessAddress) setPersonal((p) => ({ ...p, address: d.businessAddress }));
@@ -155,6 +158,10 @@ export default function OnboardingPage() {
       if (dl.verifiedName === null) { setError("Verify your identity with DigiLocker to continue."); return; }
       const ok = await save({}, "verification");
       if (ok) {
+        if (planTier === "FREE") {
+          if (await save({}, "complete")) setDone(true);
+          return;
+        }
         await fetch("/api/seller/onboarding", {
           method:  "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -173,6 +180,43 @@ export default function OnboardingPage() {
       <div className="min-h-screen flex items-center justify-center" style={{ background: "#f8f9fa" }}>
         <Loader2 className="w-8 h-8 animate-spin" style={{ color: "#0048DF" }} />
       </div>
+    );
+  }
+
+  if (session?.user.planTier === "FREE" && !planTier) {
+    return <main className="mx-auto max-w-md p-8 space-y-4">
+      <h1 className="text-xl font-bold">Verify your account</h1>
+      <p>Confirm your email to access AXQEN Free. Suspended accounts require support.</p>
+      <input className="border rounded p-2" aria-label="Email code" placeholder="6-digit code" value={code} onChange={e => setCode(e.target.value)} />
+      <button className="p-2 text-blue-700" onClick={async () => {
+        const res = await fetch("/api/auth/otp/verify-email", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({otp:code})});
+        if (res.ok) window.location.assign("/seller/shopify");
+        else setError((await res.json()).error);
+      }}>Verify</button>
+      <button className="block text-blue-700" onClick={async () => {
+        const res = await fetch("/api/auth/otp/send-email", {method:"POST"});
+        setError(res.ok ? "Check your email for the code." : (await res.json()).error);
+      }}>Resend code</button>
+      <p>{error}</p>
+    </main>;
+  }
+
+  if (done && planTier === "FREE") {
+    return (
+      <main className="min-h-screen grid place-items-center bg-slate-50 p-6">
+        <section className="max-w-md rounded-2xl bg-white shadow-sm p-8 space-y-4">
+          <h1 className="text-2xl font-bold">AXQEN Free</h1>
+          <p>No setup or monthly payment is required.</p>
+          <p>{accountStatus === "ACTIVE" ? "Your dashboard is ready. Connect your Shopify store to sync orders."
+            : accountStatus === "PENDING" ? "Managed fulfilment and payouts are awaiting approval. Your dashboard and Shopify are available now."
+            : "Your account is inactive. Please contact support."}</p>
+          <button className="rounded-xl bg-[#0048DF] text-white px-5 py-3" onClick={async () => {
+            const current = await update({});
+            if (current?.user.accountStatus !== "SUSPENDED") window.location.assign("/seller/shopify");
+            else window.location.reload();
+          }}>{accountStatus === "SUSPENDED" ? "Check account status" : "Connect Shopify"}</button>
+        </section>
+      </main>
     );
   }
 
@@ -446,10 +490,10 @@ export default function OnboardingPage() {
                 In the event of an RTO, the Seller bears the reverse shipping cost as per the rate card shared at onboarding. Repeated high RTO rates (above 30%) may result in account suspension. The Company will deduct applicable RTO charges from the Seller's settlement amount.</p>
 
                 <p><strong>7. Payments & Payouts</strong><br />
-                Payouts are processed on a 7–14 day settlement cycle after successful delivery confirmation. The Company deducts platform fees, shipping charges, and any applicable penalties before releasing the payout. TDS (Tax Deducted at Source) will be deducted as per Indian Income Tax rules.</p>
+                Payouts are processed on a 7–14 day settlement cycle after successful delivery confirmation. {planTier === "FREE" ? "No AXQEN platform or operations fee applies. Separate product, packing, shipping and return costs may apply to fulfilled orders." : "The Company deducts platform fees, shipping charges, and any applicable penalties before releasing the payout."} TDS (Tax Deducted at Source) will be deducted as per Indian Income Tax rules.</p>
 
                 <p><strong>8. GST & Invoicing</strong><br />
-                The Seller is solely responsible for their own GST compliance. The Company will issue GST-compliant invoices for platform fees. Sellers with GSTIN must provide accurate details for ITC claims.</p>
+                The Seller is solely responsible for their own GST compliance. {planTier !== "FREE" && "The Company will issue GST-compliant invoices for platform fees."} Sellers with GSTIN must provide accurate details for ITC claims.</p>
 
                 <p><strong>9. Confidentiality</strong><br />
                 The Seller agrees to keep all supplier pricing, platform pricing, and business data confidential. Sharing proprietary information with third parties without written consent constitutes a material breach of this Agreement.</p>

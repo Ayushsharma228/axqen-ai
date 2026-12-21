@@ -20,6 +20,7 @@ export async function POST() {
     },
   });
 
+  if (user?.planTier === "FREE") return NextResponse.json({ error: "No plan payment required" }, { status: 403 });
   if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
   if (!user.paymentReference) return NextResponse.json({ error: "No payment on record" }, { status: 400 });
 

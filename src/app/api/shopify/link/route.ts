@@ -1,3 +1,4 @@
+import { sellerAccess } from "@/lib/seller-access";
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
@@ -27,6 +28,7 @@ export async function POST(req: NextRequest) {
   await clearLoginFailures(email);
   if (user.role !== "SELLER") return NextResponse.json({ error: "Log in with an AXQEN seller account." }, { status: 403 });
 
+  if (!(await sellerAccess(user.id)).basic) return NextResponse.json({ error: "Verify your AXQEN account first." }, { status: 403 });
   const owner = await prisma.shopifyStore.findFirst({ where: { storeUrl: shop }, select: { sellerId: true } });
   if (owner) {
     return owner.sellerId === user.id

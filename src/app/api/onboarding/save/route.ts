@@ -1,3 +1,4 @@
+import { PAID_PLANS_ENABLED } from "@/lib/plan-pricing";
 import { NextRequest, NextResponse } from "next/server";
 import { getRouteSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -12,6 +13,13 @@ export async function POST(req: NextRequest) {
   const { step } = body;
 
   try {
+    if (["service", "plan", "payment"].includes(step)) {
+      const seller = await prisma.user.findUnique({ where: { id: userId }, select: { planTier: true } });
+      if (!seller || seller.planTier === "FREE" || !PAID_PLANS_ENABLED ||
+          (step === "plan" && (typeof body.planTier !== "string" || body.planTier.trim().toUpperCase() === "FREE"))) {
+        return NextResponse.json({ error: "Plan changes and new purchases are unavailable." }, { status: 403 });
+      }
+    }
     if (step === "service") {
       const { service } = body; // "DROPSHIPPING" | "MARKETPLACE"
       if (!["DROPSHIPPING", "MARKETPLACE"].includes(service)) {
@@ -59,6 +67,7 @@ export async function POST(req: NextRequest) {
         where: { id: userId },
         select: { name: true, email: true, plan: true, planTier: true, paymentReference: true },
       });
+      if (user?.planTier === "FREE") return NextResponse.json({ error: "Use the verification step in onboarding." }, { status: 403 });
       if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
       await prisma.user.update({

@@ -2,6 +2,7 @@
 // product (its HSN + GST rate) and shipping priced GST-inclusive per unit in the catalogue, plus packing per order
 // (Invoice settings default, ₹5; a product's own packing amount overrides it).
 // The taxable value and tax are worked backwards; CGST+SGST inside Uttar Pradesh (09), IGST elsewhere.
+import { sellerAccess, approvalRequired } from "@/lib/seller-access";
 import { prisma } from "@/lib/prisma";
 import { COURIER_SCAN } from "@/lib/courier-scans";
 import { r2, type InvoiceSettings, type InvoiceLine, type InvoiceBuyer } from "@/lib/invoice-format";
@@ -138,6 +139,7 @@ export async function issueInvoiceForOrder(orderId: string): Promise<IssueResult
   const existing = await prisma.invoice.findUnique({ where: { orderId }, select: { status: true, number: true, createdAt: true } });
   if (existing?.status === "ISSUED" || existing?.status === "CANCELLED") return { status: "SKIPPED", reason: `Invoice already ${existing.status.toLowerCase()}` };
   if (existing?.status === "EXEMPT") return { status: "SKIPPED", reason: "Delivered before invoicing started" };
+  if (!(await sellerAccess(order.sellerId)).managed) return { status: "SKIPPED", reason: approvalRequired };
   const firstSeen = existing?.createdAt ?? new Date();
 
   const settings = await getInvoiceSettings();

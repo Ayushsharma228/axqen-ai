@@ -17,15 +17,15 @@ export async function GET(req: NextRequest) {
   const [orders, fee, planPays, txns] = await Promise.all([
     prisma.order.findMany({
       where: { status: { not: "HIDDEN" }, ...created },
-      select: { status: true, totalAmount: true, packingCharge: true, createdAt: true, sellerId: true, paymentMode: true, seller: { select: { name: true, brandName: true, email: true } } },
+      select: { status: true, totalAmount: true, packingCharge: true, createdAt: true, sellerId: true, paymentMode: true, seller: { select: { planTier: true, name: true, brandName: true, email: true } } },
     }),
     platformFeePerOrder(),
     prisma.planPayment.findMany({ where: since ? { paidAt: { gte: since } } : {}, select: { amount: true, paidAt: true } }),
     prisma.walletTransaction.findMany({ select: { id: true, type: true, amount: true, note: true, remittanceDate: true, bankTxId: true, createdAt: true, sellerId: true } }),
   ]);
 
-  type B = { orders: number; delivered: number; rto: number; cancelled: number; moving: number; gmv: number; packing: number; packingMissing: number; cod: number };
-  const blank = (): B => ({ orders: 0, delivered: 0, rto: 0, cancelled: 0, moving: 0, gmv: 0, packing: 0, packingMissing: 0, cod: 0 });
+  type B = { billable: number; orders: number; delivered: number; rto: number; cancelled: number; moving: number; gmv: number; packing: number; packingMissing: number; cod: number };
+  const blank = (): B => ({ billable: 0, orders: 0, delivered: 0, rto: 0, cancelled: 0, moving: 0, gmv: 0, packing: 0, packingMissing: 0, cod: 0 });
   const T = blank();
   const months = new Map<string, B & { plans: number; paidOut: number }>();
   const sellers = new Map<string, B & { name: string }>();
@@ -34,6 +34,7 @@ export async function GET(req: NextRequest) {
     b.orders++;
     if (o.paymentMode === "COD") b.cod++;
     if (o.status === "DELIVERED") {
+      if (o.seller.planTier !== "FREE") b.billable++;
       b.delivered++; b.gmv += o.totalAmount;
       if (o.packingCharge != null) b.packing += o.packingCharge; else b.packingMissing++;
     } else if (o.status === "RTO") b.rto++;
@@ -69,7 +70,7 @@ export async function GET(req: NextRequest) {
   const view = (b: B) => ({
     orders: b.orders, delivered: b.delivered, rto: b.rto, cancelled: b.cancelled, moving: b.moving, cod: b.cod,
     gmv: Math.round(b.gmv), deliveredPct: pct(b.delivered, b.delivered + b.rto), rtoPct: pct(b.rto, b.delivered + b.rto),
-    commission: b.delivered * fee, packing: Math.round(b.packing), packingMissing: b.packingMissing,
+    commission: b.billable * fee, packing: Math.round(b.packing), packingMissing: b.packingMissing,
   });
 
   return NextResponse.json({
